@@ -8,6 +8,7 @@ export {
   updateSource,
 } from "./repository-sources.ts";
 export {
+  countEnabledPublicItems,
   listPublicItems,
   persistSourceSyncError,
   persistSourceSyncSuccess,

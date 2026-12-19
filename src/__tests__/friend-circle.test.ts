@@ -5,11 +5,12 @@ import { renderNode } from "@openrin/jsx";
 import type { SsrPageDefinition } from "@openrin/plugin-kernel/ssr";
 import { fetchAndParseFeed } from "../lib/feed-fetcher.ts";
 import { parseFeed } from "../lib/feed-parser.ts";
-import { FRIEND_CIRCLE_FETCH_TASK, MAX_FEED_BYTES } from "../lib/types.ts";
+import { FRIEND_CIRCLE_FETCH_TASK, MAX_FEED_BYTES, MAX_MIRROR_PAGES } from "../lib/types.ts";
 import { validateExternalFeedUrl } from "../lib/url-guard.ts";
 import { ensureFriendCircleTables, FRIEND_CIRCLE_MIGRATIONS } from "../migrations.ts";
 import { friendCircleServerPlugin } from "../server.ts";
 import { FRIEND_CIRCLE_MCP_TOOLS } from "../server/mcp-tools.ts";
+import { createFriendCirclePublicRoutes } from "../server/public-routes.ts";
 import {
   createSource,
   deleteSource,
@@ -21,7 +22,8 @@ import {
   updateSource,
 } from "../server/repository.ts";
 import { importFromFriendsTable } from "../server/sync.ts";
-import { friendCircleSsrPlugin } from "../ssr.tsx";
+import { buildCircleMirrorPaths, friendCircleSsrPlugin, type MirrorableSsrPageDefinition } from "../ssr.tsx";
+import manifest from "../../rin.plugin.json" with { type: "json" };
 
 function createSqliteD1(): { db: RinD1Database; raw: Database } {
   const raw = new Database(":memory:");
@@ -459,6 +461,196 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
     expect(registeredCronIds).toHaveLength(1);
     expect(registeredTools).toContain("list_friend_circle");
     expect(mountedRoutes).toContain("/v1/admin/friend-circle");
+    expect(mountedRoutes).toContain("/v1/friend-circle");
     raw.close();
+  });
+
+  test("public API /v1/friend-circle/items and /random work with cache headers and filters", async () => {
+    const { db, raw } = createSqliteD1();
+    await ensureFriendCircleTables(db);
+    const app = createFriendCirclePublicRoutes(() => db);
+
+    // Empty /random falls back to /circle
+    const emptyRandom = await app.fetch(new Request("https://site.example/random"));
+    expect(emptyRandom.status).toBe(302);
+    expect(emptyRandom.headers.get("Location")).toBe("/circle");
+    expect(emptyRandom.headers.get("Cache-Control")).toBe("no-store");
+
+    const srcA = await createSource(db, {
+      name: "Alice",
+      siteUrl: "https://alice.example",
+      feedUrl: "https://alice.example/rss.xml",
+    });
+    const srcB = await createSource(db, {
+      name: "Bob",
+      siteUrl: "https://bob.example",
+      feedUrl: "https://bob.example/atom.xml",
+    });
+    await persistSourceSyncSuccess(
+      db,
+      srcA.id,
+      Array.from({ length: 3 }, (_, i) => ({
+        guid: `a-${i}`,
+        title: `Alice Post ${i}`,
+        link: `https://alice.example/p/${i}`,
+        summary: `A ${i}`,
+        author: "Alice",
+        publishedAt: new Date(Date.UTC(2026, 11, 2, 0, i)).toISOString(),
+      })),
+    );
+    await persistSourceSyncSuccess(db, srcB.id, [
+      {
+        guid: "b-0",
+        title: "Bob Post 0",
+        link: "https://bob.example/p/0",
+        summary: "B 0",
+        author: "Bob",
+        publishedAt: new Date(Date.UTC(2026, 11, 3, 0, 0)).toISOString(),
+      },
+    ]);
+
+    const allRes = await app.fetch(new Request("https://site.example/items?page=1&pageSize=2"));
+    expect(allRes.status).toBe(200);
+    expect(allRes.headers.get("Cache-Control")).toBe("public, max-age=60, s-maxage=120");
+    const allJson = (await allRes.json()) as {
+      items: Array<{ title: string }>;
+      sources: Array<{ name: string }>;
+      total: number;
+      page: number;
+      pageSize: number;
+    };
+    expect(allJson.total).toBe(4);
+    expect(allJson.page).toBe(1);
+    expect(allJson.pageSize).toBe(2);
+    expect(allJson.items).toHaveLength(2);
+    expect(allJson.sources.map((s) => s.name)).toEqual(["Alice", "Bob"]);
+
+    // Filter by source and cap pageSize at 50
+    const filteredRes = await app.fetch(
+      new Request(`https://site.example/items?source=${srcA.id}&pageSize=999`),
+    );
+    const filteredJson = (await filteredRes.json()) as {
+      total: number;
+      pageSize: number;
+      items: Array<{ sourceId: number }>;
+    };
+    expect(filteredJson.total).toBe(3);
+    expect(filteredJson.pageSize).toBe(50);
+    expect(filteredJson.items.every((it) => it.sourceId === srcA.id)).toBe(true);
+
+    const filledRandom = await app.fetch(new Request("https://site.example/random"));
+    expect(filledRandom.status).toBe(302);
+    expect(filledRandom.headers.get("Cache-Control")).toBe("no-store");
+    expect(filledRandom.headers.get("Location")).toMatch(/^https:\/\/(alice|bob)\.example\/p\/\d+$/);
+    raw.close();
+  });
+
+  test("SSR /circle/page/2 matches, mounts island, and mirrorPaths caps pages across locales", async () => {
+    const { db, raw } = createSqliteD1();
+    await ensureFriendCircleTables(db);
+
+    const pages = new Map<string, MirrorableSsrPageDefinition<unknown>>();
+    friendCircleSsrPlugin.apply(
+      {
+        require: () => ({
+          addPage: (def: MirrorableSsrPageDefinition<unknown>) => {
+            pages.set(def.id, def);
+            return () => {};
+          },
+          addNavItem: () => () => {},
+        }),
+        onDispose: () => {},
+      } as never,
+      {},
+    );
+
+    const circlePage = pages.get("friend-circle")!;
+    expect(circlePage.pluginId).toBe("friend-circle");
+    expect(typeof circlePage.mirrorPaths).toBe("function");
+    expect(circlePage.match("/circle")).toEqual({ page: "1" });
+    expect(circlePage.match("/circle/page/2")).toEqual({ page: "2" });
+    expect(circlePage.match("/circle/page/0")).toBeNull();
+    expect(circlePage.match("/circle/page/abc")).toBeNull();
+
+    // Create 15 sources x 30 items = 450 items (23 pages -> capped at MAX_MIRROR_PAGES=20)
+    for (let s = 0; s < 15; s += 1) {
+      const src = await createSource(db, {
+        name: `Source ${s}`,
+        siteUrl: `https://s${s}.example`,
+        feedUrl: `https://s${s}.example/feed.xml`,
+      });
+      await persistSourceSyncSuccess(
+        db,
+        src.id,
+        Array.from({ length: 30 }, (_, i) => ({
+          guid: `s${s}-${i}`,
+          title: `S${s} Post ${i}`,
+          link: `https://s${s}.example/p/${i}`,
+          summary: "Excerpt",
+          author: `A${s}`,
+          publishedAt: new Date(Date.UTC(2026, 11, 1, s, i)).toISOString(),
+        })),
+      );
+    }
+
+    const mirrored = await buildCircleMirrorPaths({
+      db,
+      locales: ["zh-CN", "en"],
+      defaultLocale: "zh-CN",
+    });
+    expect(mirrored).toHaveLength(MAX_MIRROR_PAGES * 2);
+    expect(mirrored).toContain("/circle");
+    expect(mirrored).toContain(`/circle/page/${MAX_MIRROR_PAGES}`);
+    expect(mirrored).not.toContain(`/circle/page/${MAX_MIRROR_PAGES + 1}`);
+    expect(mirrored).toContain("/en/circle");
+    expect(mirrored).toContain(`/en/circle/page/${MAX_MIRROR_PAGES}`);
+
+    const loaded = await circlePage.load(
+      {
+        path: "/circle/page/2",
+        url: new URL("https://site.example/circle/page/2"),
+        db,
+        site: {},
+        preloadedSite: { locale: "zh-CN" },
+      },
+      { page: "2" },
+    );
+    expect((loaded?.data as { page: number; items: unknown[] }).page).toBe(2);
+    expect((loaded?.data as { items: unknown[] }).items).toHaveLength(20);
+
+    const renderedIslands: Array<{ name: string; hydrate?: string; props: Record<string, unknown> }> = [];
+    const node = circlePage.render({
+      data: loaded!.data,
+      theme: {},
+      site: { locale: "zh-CN" },
+      render: {},
+      slots: {},
+      renderIsland: (opts) => {
+        renderedIslands.push(opts);
+        return null;
+      },
+      url: new URL("https://site.example/circle/page/2"),
+    });
+    const html = renderNode(node as never);
+    expect(renderedIslands).toEqual([
+      {
+        name: "friend-circle:circle",
+        hydrate: "idle",
+        props: { page: 2, pageSize: 20, sourceId: null },
+      },
+    ]);
+    expect(html).toContain('data-fc-root="true"');
+    expect(html).toContain('data-fc-filters="true"');
+    expect(html).toContain('data-fc-list="true"');
+    expect(html).toContain('data-fc-pagination="true"');
+    expect(html).toContain('href="/circle/page/3"');
+    raw.close();
+  });
+
+  test("rin.plugin.json declares workerRoutes, islands, and publicReadRoutes", () => {
+    expect(manifest.workerRoutes).toEqual(["/circle/random"]);
+    expect(manifest.islands).toEqual({ circle: "./src/island.ts" });
+    expect(manifest.serverCapabilities.routes).toContain("/v1/friend-circle");
+    expect(manifest.serverCapabilities.publicReadRoutes).toContain("/v1/friend-circle");
   });
 });

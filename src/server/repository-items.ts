@@ -191,6 +191,18 @@ export async function listPublicItems(
   };
 }
 
+export async function countEnabledPublicItems(db: RinD1Database): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS total
+       FROM friend_circle_items i
+       INNER JOIN friend_circle_sources s ON s.id = i.source_id
+       WHERE s.enabled = 1`,
+    )
+    .first<{ total: number }>();
+  return Number(row?.total ?? 0);
+}
+
 export async function pickRandomItemUrl(
   db: RinD1Database,
   windowSize = RANDOM_POOL_WINDOW,

@@ -134,8 +134,10 @@ useTopbarPublicLink(() => ({
 
 <style scoped lang="less">
 .fc-search-form {
+  flex: 1 1 14rem;
   width: 100%;
   max-width: 18rem;
+  min-width: 0;
 }
 
 .fc-table-card {
@@ -156,7 +158,7 @@ useTopbarPublicLink(() => ({
   thead th {
     padding: 0.65rem 1rem;
     border-bottom: 1px solid var(--rin-border);
-    background: var(--rin-surface-muted);
+    background: var(--rin-surface-subtle);
     color: var(--rin-text-muted);
     font-size: 0.75rem;
     font-weight: 600;

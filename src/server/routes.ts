@@ -10,6 +10,7 @@ import {
   ADMIN_PAGE_SIZE,
   type CreateSourceInput,
   CreateSourceSchema,
+  FRIEND_CIRCLE_CACHE_SCOPE,
   type UpdateSourceInput,
   UpdateSourceSchema,
 } from "../lib/types.ts";
@@ -94,7 +95,7 @@ export function createFriendCircleRoutes(
         const env = (c.env ?? {}) as unknown as Record<string, unknown>;
         await enqueueSourceSync(queue, env, c.executionCtx, [created.id]).catch(() => {});
       }
-      setCacheScope(c, "full");
+      setCacheScope(c, FRIEND_CIRCLE_CACHE_SCOPE);
       return c.json({ item: created }, 201);
     },
   );
@@ -141,7 +142,7 @@ export function createFriendCircleRoutes(
       if (!updated) {
         throw new AppError("NOT_FOUND", 404, "friendCircle.sourceNotFound");
       }
-      setCacheScope(c, "full");
+      setCacheScope(c, FRIEND_CIRCLE_CACHE_SCOPE);
       return c.json({ item: updated });
     },
   );
@@ -154,7 +155,7 @@ export function createFriendCircleRoutes(
     if (!deleted) {
       throw new AppError("NOT_FOUND", 404, "friendCircle.sourceNotFound");
     }
-    setCacheScope(c, "full");
+    setCacheScope(c, FRIEND_CIRCLE_CACHE_SCOPE);
     return c.json({ ok: true });
   });
 
@@ -175,7 +176,7 @@ export function createFriendCircleRoutes(
     }
 
     const result = await syncSingleSource(db, id);
-    setCacheScope(c, "full");
+    setCacheScope(c, FRIEND_CIRCLE_CACHE_SCOPE);
     return c.json({ mode: "inline", ...result });
   });
 
@@ -196,7 +197,7 @@ export function createFriendCircleRoutes(
     await ensureFriendCircleTables(db);
     const result = await importFromFriendsTable(db);
     if (result.imported > 0) {
-      setCacheScope(c, "full");
+      setCacheScope(c, FRIEND_CIRCLE_CACHE_SCOPE);
     }
     return c.json(result);
   });

@@ -25,13 +25,18 @@
     }
   },
   "defaultEnabled": true,
+  "workerRoutes": ["/circle/random"],
+  "islands": {
+    "circle": "./src/island.ts"
+  },
   "server": "./src/server.ts",
   "ssr": "./src/ssr.tsx",
   "admin": "./src/admin.ts",
   "migrations": "./src/migrations.ts",
   "styles": "./src/styles.less",
   "serverCapabilities": {
-    "routes": ["/v1/admin/friend-circle"],
+    "routes": ["/v1/admin/friend-circle", "/v1/friend-circle"],
+    "publicReadRoutes": ["/v1/friend-circle"],
     "services": ["db", "router", "queue", "cron", "mcp"]
   }
 }

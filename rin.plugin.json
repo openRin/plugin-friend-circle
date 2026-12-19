@@ -1,0 +1,37 @@
+{
+  "manifestVersion": 2,
+  "id": "friend-circle",
+  "kind": "plugin",
+  "name": "Friend Circle",
+  "version": "1.0.0",
+  "author": "openRin",
+  "description": "RSS/Atom/JSON Feed aggregator and random neighbor jump page for OpenRin",
+  "i18n": {
+    "en": {
+      "name": "Friend Circle",
+      "description": "RSS/Atom/JSON Feed aggregator and random neighbor jump page for OpenRin"
+    },
+    "zh-CN": {
+      "name": "友链朋友圈",
+      "description": "聚合友链 RSS/Atom/JSON Feed 动态，提供公开时间线与随机逛邻居跳转页面"
+    },
+    "zh-TW": {
+      "name": "友鏈朋友圈",
+      "description": "聚合友鏈 RSS/Atom/JSON Feed 動態，提供公開時間線與隨機逛鄰居跳轉頁面"
+    },
+    "ja": {
+      "name": "リンクサークル",
+      "description": "リンク先の RSS/Atom/JSON Feed を集約し、タイムラインとランダム訪問ページを提供します"
+    }
+  },
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "admin": "./src/admin.ts",
+  "migrations": "./src/migrations.ts",
+  "styles": "./src/styles.less",
+  "serverCapabilities": {
+    "routes": ["/v1/admin/friend-circle"],
+    "services": ["db", "router", "queue", "cron", "mcp"]
+  }
+}

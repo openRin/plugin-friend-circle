@@ -1,6 +1,7 @@
 import { type InferOutput, v } from "@openrin/contracts";
 
 export const FRIEND_CIRCLE_PLUGIN_ID = "friend-circle";
+export const FRIEND_CIRCLE_CACHE_SCOPE = "plugin:friend-circle";
 export const FRIEND_CIRCLE_FETCH_TASK = "friend-circle:fetch-feed";
 export const FRIEND_CIRCLE_CRON_ID = "friend-circle:scheduled-sync";
 
@@ -11,6 +12,8 @@ export const MAX_ITEMS_PER_FETCH = 20;
 export const MAX_ITEMS_PER_SOURCE = 30;
 export const MAX_CRON_SOURCES = 50;
 export const PUBLIC_PAGE_SIZE = 20;
+export const MAX_PUBLIC_PAGE_SIZE = 50;
+export const MAX_MIRROR_PAGES = 20;
 export const ADMIN_PAGE_SIZE = 20;
 export const RANDOM_POOL_WINDOW = 100;
 

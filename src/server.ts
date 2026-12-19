@@ -11,6 +11,7 @@ import {
   FRIEND_CIRCLE_OWNED_TABLES,
 } from "./migrations.ts";
 import { FRIEND_CIRCLE_MCP_TOOLS } from "./server/mcp-tools.ts";
+import { createFriendCirclePublicRoutes } from "./server/public-routes.ts";
 import { createFriendCircleRoutes } from "./server/routes.ts";
 import { enqueueAllEnabledSources, syncSingleSource } from "./server/sync.ts";
 
@@ -107,6 +108,12 @@ export const friendCircleServerPlugin = defineServerPlugin({
       router.route(
         "/v1/admin/friend-circle",
         createFriendCircleRoutes(() => dbService.raw, { getQueue: () => queueService }) as never,
+      ),
+    );
+    ctx.onDispose(
+      router.route(
+        "/v1/friend-circle",
+        createFriendCirclePublicRoutes(() => dbService.raw) as never,
       ),
     );
   },

@@ -119,7 +119,7 @@ const formattedDate = computed(() => {
 }
 
 .fc-cell-source {
-  min-width: 0;
+  min-width: 12rem;
   max-width: 24rem;
 }
 

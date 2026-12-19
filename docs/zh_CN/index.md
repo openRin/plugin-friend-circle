@@ -24,8 +24,15 @@ RIN_PLUGINS="openRin/plugin-friend-circle#main"
 
 ## 随机逛邻居与友链导入
 
-- **随机逛邻居（`/circle/random`）**：前台时间线右上角提供 **随机逛邻居** 胶囊按钮。访问 `/circle/random` 时，服务端会从已启用订阅源的近期文章池中随机选取一条并返回 HTTP `302` 跳转（`Cache-Control: no-store`）；若暂无已同步文章，则回退至 `/circle`。
+- **随机逛邻居（`/circle/random`）**：前台时间线右上角提供 **随机逛邻居** 胶囊按钮。访问 `/circle/random` 时，服务端会从已启用订阅源的近期文章池中随机选取一条并返回 HTTP `302` 跳转（`Cache-Control: no-store`）；若暂无已同步文章，则回退至 `/circle`。在 R2 静态镜像尚未放行 `workerRoutes` 的过渡环境下，也可直接使用 `/api/v1/friend-circle/random` 作为即时随机跳转地址。
 - **从友链导入**：在后台点击 **从友链导入**，插件会安全读取 `friends` 表中已通过的友链（若未启用友链插件则会优雅提示）。当友链未填写 `rss_url` 时，会按有限探测预算尝试发现 `/rss.xml`、`/feed.xml`、`/atom.xml`、`/feed.json`。
+
+## R2 静态镜像支持
+
+- **静态预渲染路径（`mirrorPaths`）**：`/circle` 与 `/circle/page/2..N`（按已启用订阅源文章总数计算，单语种最多预渲染 20 页，并自动适配多语言前缀）均支持 R2 静态镜像输出。
+- **动态路由声明（`workerRoutes`）**：清单声明 `"workerRoutes": ["/circle/random"]`，确保随机逛邻居始终由 Worker 实时返回 `302` 跳转，不会被静态缓存吞没；同时提供 `/api/v1/friend-circle/random` 作为等效兜底接口。
+- **渐进增强交互岛（`circle`）**：`/circle` 挂载零 Vue 原生 TS 交互岛（`friend-circle:circle`，空闲时机水合），拦截源筛选标签与分页链接点击，通过 `/api/v1/friend-circle/items` 实时更新列表与地址栏历史记录；网络异常时自动回退至常规链接跳转。
+- **增量缓存作用域**：管理端订阅源增删改及同步操作会发出 `X-Rin-Cache-Scope: plugin:friend-circle`，便于 `r2-mirror` 仅增量刷新朋友圈相关镜像页。
 
 <details>
 <summary>开发者参考（清单、数据表、API 与 MCP）</summary>
@@ -39,13 +46,25 @@ RIN_PLUGINS="openRin/plugin-friend-circle#main"
 | `kind` | `plugin` |
 | `author` | `openRin` |
 | `defaultEnabled` | `true` |
-| `serverCapabilities.routes` | `["/v1/admin/friend-circle"]` |
+| `workerRoutes` | `["/circle/random"]` |
+| `islands` | `{ "circle": "./src/island.ts" }` |
+| `serverCapabilities.routes` | `["/v1/admin/friend-circle", "/v1/friend-circle"]` |
+| `serverCapabilities.publicReadRoutes` | `["/v1/friend-circle"]` |
 | `serverCapabilities.services` | `["db", "router", "queue", "cron", "mcp"]` |
 
 ### 数据库表与迁移（`0001_init_friend_circle`）
 
 - `friend_circle_sources`：保存订阅源元数据、启用状态、最近同步状态（`pending` / `ok` / `error`）、错误信息与文章计数。
 - `friend_circle_items`：保存聚合后的文章条目，通过 `UNIQUE (source_id, guid)` 去重，单次拉取最多解析 20 条、单源最多保留 30 条，并建立 `(published_at DESC)` 与 `(source_id, published_at DESC)` 索引。
+
+### 公开只读 HTTP API
+
+挂载于 `/api/v1/friend-circle`，无需鉴权（用于 R2 静态镜像实时筛选、分页与随机跳转）：
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /items` | 分页返回已启用订阅源的文章与源列表（`page`、`pageSize` 最大 50、可选 `source`），响应带 `Cache-Control: public, max-age=60, s-maxage=120`。 |
+| `GET /random` | 从近期文章池随机返回 HTTP `302`（`Cache-Control: no-store`），空列表时回退至 `/circle`。 |
 
 ### 管理端 HTTP API
 

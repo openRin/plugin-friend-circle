@@ -643,7 +643,13 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
     expect(html).toContain('data-fc-filters="true"');
     expect(html).toContain('data-fc-list="true"');
     expect(html).toContain('data-fc-pagination="true"');
+    expect(html).toContain('class="rin-circle-pagination-bar"');
+    expect(html).toContain('rin-circle-page-prev');
+    expect(html).toContain('rin-circle-page-info');
+    expect(html).toContain('rin-circle-page-next');
     expect(html).toContain('href="/circle/page/3"');
+    const css = await Bun.file(new URL("../styles.less", import.meta.url)).text();
+    expect(css).toContain("grid-template-columns: 1fr auto 1fr;");
     raw.close();
   });
 

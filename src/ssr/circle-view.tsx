@@ -185,31 +185,31 @@ export function renderCircleContent(
             hidden={totalPages <= 1 ? true : undefined}
           >
             {totalPages > 1 ? (
-              <Row gap={3} align="center" justify="center">
+              <div class="rin-circle-pagination-bar">
                 {data.page > 1 ? (
                   <a
                     href={buildCircleHref(data.page - 1, data.sourceId, locale, defaultLocale)}
                     rel="prev"
-                    class="rin-circle-page-link"
+                    class="rin-circle-page-link rin-circle-page-prev"
                     data-fc-page={String(data.page - 1)}
                   >
                     {copy.prevPage}
                   </a>
                 ) : null}
-                <Text size="xs" tone="muted">
+                <Text size="xs" tone="muted" class="rin-circle-page-info">
                   {formatTemplate(copy.pageInfo, { page: data.page, totalPages })}
                 </Text>
                 {data.page < totalPages ? (
                   <a
                     href={buildCircleHref(data.page + 1, data.sourceId, locale, defaultLocale)}
                     rel="next"
-                    class="rin-circle-page-link"
+                    class="rin-circle-page-link rin-circle-page-next"
                     data-fc-page={String(data.page + 1)}
                   >
                     {copy.nextPage}
                   </a>
                 ) : null}
-              </Row>
+              </div>
             ) : null}
           </nav>
 

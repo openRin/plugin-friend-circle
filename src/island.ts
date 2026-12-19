@@ -126,17 +126,21 @@ export async function mountCircleIsland(root: HTMLElement, props: CircleIslandPr
       return;
     }
     paginationEl.hidden = false;
-    const row = el("div", "rin-row", undefined, { gap: "3", align: "center", justify: "center" });
+    const row = el("div", "rin-circle-pagination-bar");
     if (page > 1) {
-      const prev = el("a", "rin-circle-page-link", ds.fcPrevLabel ?? "Previous", { fcPage: String(page - 1) });
+      const prev = el("a", "rin-circle-page-link rin-circle-page-prev", ds.fcPrevLabel ?? "Previous", {
+        fcPage: String(page - 1),
+      });
       prev.href = buildHref(prefix, page - 1, sourceId);
       prev.rel = "prev";
       row.appendChild(prev);
     }
     const infoText = fmtTpl(ds.fcPageInfo ?? "Page {page} / {totalPages}", { page, totalPages });
-    row.appendChild(el("span", "rin-text", infoText, { size: "xs", tone: "muted" }));
+    row.appendChild(el("span", "rin-text rin-circle-page-info", infoText, { size: "xs", tone: "muted" }));
     if (page < totalPages) {
-      const next = el("a", "rin-circle-page-link", ds.fcNextLabel ?? "Next", { fcPage: String(page + 1) });
+      const next = el("a", "rin-circle-page-link rin-circle-page-next", ds.fcNextLabel ?? "Next", {
+        fcPage: String(page + 1),
+      });
       next.href = buildHref(prefix, page + 1, sourceId);
       next.rel = "next";
       row.appendChild(next);

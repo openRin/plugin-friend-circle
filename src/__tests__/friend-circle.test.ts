@@ -659,4 +659,10 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
     expect(manifest.serverCapabilities.routes).toContain("/v1/friend-circle");
     expect(manifest.serverCapabilities.publicReadRoutes).toContain("/v1/friend-circle");
   });
+
+  test("SourceRow relies on RinBadge built-in status dot without duplicate dots", async () => {
+    const vue = await Bun.file(new URL("../admin/SourceRow.vue", import.meta.url)).text();
+    expect(vue).not.toContain("fc-status-dot");
+    expect(vue).toContain('if (props.source.lastStatus === "error") return "danger";');
+  });
 });

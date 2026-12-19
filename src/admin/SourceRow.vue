@@ -21,7 +21,7 @@ const { t } = useAdminI18n();
 const statusTone = computed(() => {
   if (!props.source.enabled) return "muted";
   if (props.source.lastStatus === "ok") return "success";
-  if (props.source.lastStatus === "error") return "warning";
+  if (props.source.lastStatus === "error") return "danger";
   return "muted";
 });
 
@@ -60,11 +60,7 @@ const formattedDate = computed(() => {
         :tone="statusTone"
         :title="props.source.lastStatus === 'error' ? props.source.lastError : undefined"
       >
-        <span
-          class="fc-status-dot"
-          :data-status="props.source.enabled ? props.source.lastStatus : 'disabled'"
-        />
-        <span>{{ statusLabel }}</span>
+        {{ statusLabel }}
       </RinBadge>
     </td>
     <td class="fc-cell-num">{{ props.source.itemCount }}</td>
@@ -170,23 +166,6 @@ const formattedDate = computed(() => {
   font-size: 0.75rem;
   color: var(--rin-text-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.fc-status-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  margin-right: 0.35rem;
-  background: var(--rin-text-muted);
-
-  &[data-status="ok"] {
-    background: var(--rin-success, #16a34a);
-  }
-
-  &[data-status="error"] {
-    background: var(--rin-danger, #dc2626);
-  }
 }
 
 .fc-spin {

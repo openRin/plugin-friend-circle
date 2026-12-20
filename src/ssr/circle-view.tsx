@@ -1,20 +1,38 @@
 /** @jsxImportSource @openrin/jsx */
 import type { SsrNode } from "@openrin/jsx";
-import { Avatar, Column, Container, Icon, Row, Surface, Text } from "@openrin/ui/ssr";
-import { ExternalLink, Shuffle } from "lucide";
+import { Column, Container, Icon, Row, Surface, Text } from "@openrin/ui/ssr";
+import { ArrowRight, Shuffle } from "lucide";
 import { getCircleCopy } from "../i18n/public.ts";
-import { buildCircleHref, getLocalePrefix } from "../lib/paths.ts";
-import type { FriendCircleItemDTO } from "../lib/types.ts";
-import { sanitizeHttpUrl } from "../lib/url-guard.ts";
+import { buildChannelHref, getLocalePrefix } from "../lib/paths.ts";
+import {
+  DEFAULT_CHANNEL_ROUTE_PATH,
+  DEFAULT_CHANNEL_SLUG,
+  type FriendCircleChannelLayout,
+  type FriendCircleItemDTO,
+  type FriendCircleShowcaseChannelEntry,
+} from "../lib/types.ts";
+import { renderCircleItems } from "./circle-cards.tsx";
 
 export interface CircleFilterSource {
   id: number;
   name: string;
   avatarUrl: string;
   itemCount: number;
+  pinned?: boolean;
+}
+
+export interface CircleChannelViewMeta {
+  id: number;
+  slug: string;
+  routePath: string;
+  title: string;
+  layout: FriendCircleChannelLayout;
+  columns: 1 | 2 | 3;
+  hasCustomTemplate: boolean;
 }
 
 export interface CirclePageData {
+  channel: CircleChannelViewMeta;
   items: FriendCircleItemDTO[];
   total: number;
   page: number;
@@ -23,12 +41,7 @@ export interface CirclePageData {
   sources: CircleFilterSource[];
   enabledSourceCount: number;
   totalAllItems: number;
-}
-
-function formatDate(iso: string): string {
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return iso.slice(0, 10);
-  return new Date(ms).toISOString().slice(0, 10);
+  customCardHtmlMap?: Record<number, string>;
 }
 
 function formatTemplate(tpl: string, vars: Record<string, string | number>): string {
@@ -42,13 +55,34 @@ export function renderCircleContent(
   defaultLocale?: string,
 ): SsrNode {
   const copy = getCircleCopy(locale);
+  const channel = data.channel ?? {
+    id: 1,
+    slug: DEFAULT_CHANNEL_SLUG,
+    routePath: DEFAULT_CHANNEL_ROUTE_PATH,
+    title: copy.title,
+    layout: "article" as const,
+    columns: 1 as const,
+    hasCustomTemplate: false,
+  };
   const totalPages = Math.max(1, Math.ceil(data.total / Math.max(1, data.pageSize)));
-  const localePrefix = getLocalePrefix(locale, defaultLocale);
+  const localePrefix = getLocalePrefix(locale, defaultLocale, channel.routePath);
+  const displayTitle = channel.slug === DEFAULT_CHANNEL_SLUG && channel.title === "友链朋友圈"
+    ? copy.title
+    : channel.title;
+  const randomHref =
+    channel.routePath === DEFAULT_CHANNEL_ROUTE_PATH
+      ? "/circle/random"
+      : `${channel.routePath}/random`;
 
   return (
-    <Container size="md">
+    <Container size={channel.layout === "product" && channel.columns >= 2 ? "lg" : "md"}>
       <div
         data-fc-root="true"
+        data-fc-channel-slug={channel.slug}
+        data-fc-route-path={channel.routePath}
+        data-fc-layout={channel.layout}
+        data-fc-columns={String(channel.columns)}
+        data-fc-custom-template={channel.hasCustomTemplate ? "true" : undefined}
         data-fc-page={String(data.page)}
         data-fc-page-size={String(data.pageSize)}
         data-fc-total={String(data.total)}
@@ -59,12 +93,14 @@ export function renderCircleContent(
         data-fc-page-info={copy.pageInfo}
         data-fc-empty-title={copy.emptyTitle}
         data-fc-empty-desc={copy.emptyDesc}
+        data-fc-pinned-label={copy.pinnedBadge}
+        data-fc-detail-label={copy.openDetail}
       >
         <Column gap={5} class="rin-circle-page">
           <Row align="center" justify="between" gap={4} wrap class="rin-circle-header">
             <Column gap={1} class="rin-circle-heading">
               <Text as="h1" size="xl" weight="bold">
-                {copy.title}
+                {displayTitle}
               </Text>
               <Row gap={2} align="center" wrap class="rin-circle-stats">
                 <Text size="xs" tone="muted" data-fc-count="sources">
@@ -78,17 +114,17 @@ export function renderCircleContent(
                 </Text>
               </Row>
             </Column>
-            <a href="/circle/random" class="rin-circle-random-btn" rel="nofollow">
+            <a href={randomHref} class="rin-circle-random-btn" rel="nofollow">
               <Icon icon={Shuffle} size={14} />
               <span>{copy.randomNeighbor}</span>
             </a>
           </Row>
 
           {data.sources.length > 0 ? (
-            <nav aria-label={copy.title} class="rin-circle-filters" data-fc-filters="true">
+            <nav aria-label={displayTitle} class="rin-circle-filters" data-fc-filters="true">
               <Row gap={2} wrap align="center">
                 <a
-                  href={buildCircleHref(1, null, locale, defaultLocale)}
+                  href={buildChannelHref(channel.routePath, 1, null, locale, defaultLocale)}
                   class="rin-circle-chip"
                   data-fc-source-id=""
                   data-active={data.sourceId === null ? "true" : undefined}
@@ -98,7 +134,7 @@ export function renderCircleContent(
                 {data.sources.map((src) => (
                   <a
                     key={src.id}
-                    href={buildCircleHref(1, src.id, locale, defaultLocale)}
+                    href={buildChannelHref(channel.routePath, 1, src.id, locale, defaultLocale)}
                     class="rin-circle-chip"
                     data-fc-source-id={String(src.id)}
                     data-active={data.sourceId === src.id ? "true" : undefined}
@@ -123,58 +159,14 @@ export function renderCircleContent(
                 </Column>
               </Surface>
             ) : (
-              <Column gap={3} class="rin-circle-list">
-                {data.items.map((item) => {
-                  const safeLink = sanitizeHttpUrl(item.link) ?? "#";
-                  const safeSite = sanitizeHttpUrl(item.sourceSiteUrl) ?? safeLink;
-                  const safeAvatar = item.sourceAvatarUrl
-                    ? sanitizeHttpUrl(item.sourceAvatarUrl)
-                    : null;
-                  return (
-                    <Surface
-                      key={item.id}
-                      as="article"
-                      variant="bordered"
-                      padding="md"
-                      class="rin-circle-card"
-                    >
-                      <Column gap={2}>
-                        <Row align="center" justify="between" gap={3} class="rin-circle-card-meta">
-                          <a
-                            href={safeSite}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="rin-circle-source"
-                          >
-                            <Avatar
-                              src={safeAvatar}
-                              name={item.sourceName}
-                              alt={item.sourceName}
-                              size="sm"
-                            />
-                            <span class="rin-circle-source-name">{item.sourceName}</span>
-                          </a>
-                          <time datetime={item.publishedAt} class="rin-circle-date">
-                            {formatDate(item.publishedAt)}
-                          </time>
-                        </Row>
-
-                        <a
-                          href={safeLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="rin-circle-title-link"
-                        >
-                          <span class="rin-circle-title">{item.title}</span>
-                          <Icon icon={ExternalLink} size={13} class="rin-circle-ext-icon" />
-                        </a>
-
-                        {item.summary ? <p class="rin-circle-summary">{item.summary}</p> : null}
-                      </Column>
-                    </Surface>
-                  );
-                })}
-              </Column>
+              renderCircleItems({
+                items: data.items,
+                layout: channel.layout,
+                columns: channel.columns,
+                pinnedLabel: copy.pinnedBadge,
+                openDetailLabel: copy.openDetail,
+                customCardHtmlMap: data.customCardHtmlMap,
+              })
             )}
           </div>
 
@@ -188,7 +180,13 @@ export function renderCircleContent(
               <div class="rin-circle-pagination-bar">
                 {data.page > 1 ? (
                   <a
-                    href={buildCircleHref(data.page - 1, data.sourceId, locale, defaultLocale)}
+                    href={buildChannelHref(
+                      channel.routePath,
+                      data.page - 1,
+                      data.sourceId,
+                      locale,
+                      defaultLocale,
+                    )}
                     rel="prev"
                     class="rin-circle-page-link rin-circle-page-prev"
                     data-fc-page={String(data.page - 1)}
@@ -201,7 +199,13 @@ export function renderCircleContent(
                 </Text>
                 {data.page < totalPages ? (
                   <a
-                    href={buildCircleHref(data.page + 1, data.sourceId, locale, defaultLocale)}
+                    href={buildChannelHref(
+                      channel.routePath,
+                      data.page + 1,
+                      data.sourceId,
+                      locale,
+                      defaultLocale,
+                    )}
                     rel="next"
                     class="rin-circle-page-link rin-circle-page-next"
                     data-fc-page={String(data.page + 1)}
@@ -217,5 +221,60 @@ export function renderCircleContent(
         </Column>
       </div>
     </Container>
+  );
+}
+
+export function renderShowcaseSlotContent(
+  channels: readonly FriendCircleShowcaseChannelEntry[],
+  locale: string,
+  renderIsland: (opts: { name: string; props: Record<string, unknown>; hydrate?: "load" | "idle" | "visible" }) => unknown,
+): SsrNode {
+  const copy = getCircleCopy(locale);
+  return (
+    <Column gap={6} class="rin-circle-showcase-slots">
+      {channels.map((ch) => (
+        <section
+          key={ch.slug}
+          class="rin-circle-showcase-slot"
+          data-fc-root="true"
+          data-fc-slot-channel={ch.slug}
+          data-fc-channel-slug={ch.slug}
+          data-fc-route-path={ch.routePath}
+          data-fc-layout={ch.layout}
+          data-fc-columns={String(ch.columns)}
+          data-fc-page="1"
+          data-fc-page-size="6"
+          data-fc-empty-title={copy.emptyTitle}
+          data-fc-empty-desc={copy.emptyDesc}
+          data-fc-pinned-label={copy.pinnedBadge}
+          data-fc-detail-label={copy.openDetail}
+        >
+          <Column gap={3}>
+            <Row align="center" justify="between" gap={3} class="rin-circle-slot-header">
+              <Text as="h2" size="lg" weight="bold">
+                {ch.title}
+              </Text>
+              <a href={ch.routePath} class="rin-circle-slot-more">
+                <span>{copy.viewAll}</span>
+                <Icon icon={ArrowRight} size={13} />
+              </a>
+            </Row>
+            <div data-fc-list="true" />
+            {renderIsland({
+              name: "friend-circle:circle",
+              hydrate: "visible",
+              props: {
+                channelSlug: ch.slug,
+                routePath: ch.routePath,
+                layout: ch.layout,
+                columns: ch.columns,
+                embedded: true,
+                pageSize: 6,
+              },
+            }) as SsrNode}
+          </Column>
+        </section>
+      ))}
+    </Column>
   );
 }

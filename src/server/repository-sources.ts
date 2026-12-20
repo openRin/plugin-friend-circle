@@ -1,17 +1,22 @@
 import type { RinD1Database } from "@openrin/contracts";
-import type {
-  FriendCircleSourceDTO,
-  FriendCircleSourceStatus,
-  PaginatedResult,
+import {
+  DEFAULT_CHANNEL_ID,
+  type FriendCircleModerationMode,
+  type FriendCircleSourceDTO,
+  type FriendCircleSourceStatus,
+  type PaginatedResult,
 } from "../lib/types.ts";
 
 interface SourceRow {
   id: number;
+  channel_id: number;
   name: string;
   site_url: string;
   feed_url: string;
   avatar_url: string;
   enabled: number;
+  moderation_mode: string;
+  pinned: number;
   last_status: string;
   last_error: string;
   last_fetched_at: string | null;
@@ -25,14 +30,21 @@ function normalizeStatus(raw: string): FriendCircleSourceStatus {
   return "pending";
 }
 
+function normalizeModerationMode(raw: string | undefined): FriendCircleModerationMode {
+  return raw === "review" ? "review" : "auto";
+}
+
 function mapSourceRow(row: SourceRow): FriendCircleSourceDTO {
   return {
     id: Number(row.id),
+    channelId: Number(row.channel_id ?? DEFAULT_CHANNEL_ID),
     name: row.name,
     siteUrl: row.site_url,
     feedUrl: row.feed_url,
     avatarUrl: row.avatar_url ?? "",
     enabled: Number(row.enabled) === 1,
+    moderationMode: normalizeModerationMode(row.moderation_mode),
+    pinned: Number(row.pinned ?? 0) === 1,
     lastStatus: normalizeStatus(row.last_status),
     lastError: row.last_error ?? "",
     lastFetchedAt: row.last_fetched_at ?? null,
@@ -44,21 +56,37 @@ function mapSourceRow(row: SourceRow): FriendCircleSourceDTO {
 
 export async function listSources(
   db: RinD1Database,
-  options: { page: number; pageSize: number; query?: string },
+  options: { page: number; pageSize: number; query?: string; channelId?: number | null },
 ): Promise<PaginatedResult<FriendCircleSourceDTO>> {
   const page = Math.max(1, Math.floor(options.page));
   const pageSize = Math.min(100, Math.max(1, Math.floor(options.pageSize)));
   const offset = (page - 1) * pageSize;
   const q = (options.query ?? "").trim();
-  const where = q ? "WHERE name LIKE ? OR site_url LIKE ? OR feed_url LIKE ?" : "";
-  const pattern = `%${q}%`;
-  const bindArgs: (string | number)[] = q ? [pattern, pattern, pattern] : [];
+  const channelId =
+    options.channelId && Number.isInteger(options.channelId) && options.channelId > 0
+      ? options.channelId
+      : null;
+
+  const clauses: string[] = [];
+  const bindArgs: (string | number)[] = [];
+  if (channelId) {
+    clauses.push("channel_id = ?");
+    bindArgs.push(channelId);
+  }
+  if (q) {
+    const pattern = `%${q}%`;
+    clauses.push("(name LIKE ? OR site_url LIKE ? OR feed_url LIKE ?)");
+    bindArgs.push(pattern, pattern, pattern);
+  }
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
 
   const countStmt = db
     .prepare(`SELECT COUNT(*) AS total FROM friend_circle_sources ${where}`)
     .bind(...bindArgs);
   const listStmt = db
-    .prepare(`SELECT * FROM friend_circle_sources ${where} ORDER BY id DESC LIMIT ? OFFSET ?`)
+    .prepare(
+      `SELECT * FROM friend_circle_sources ${where} ORDER BY pinned DESC, id DESC LIMIT ? OFFSET ?`,
+    )
     .bind(...bindArgs, pageSize, offset);
 
   const [countRes, listRes] = await db.batch([countStmt, listStmt]);
@@ -69,17 +97,27 @@ export async function listSources(
 
 export async function listEnabledSourcesForFilter(
   db: RinD1Database,
-): Promise<Array<{ id: number; name: string; avatarUrl: string; itemCount: number }>> {
-  const res = await db
-    .prepare(
-      "SELECT id, name, avatar_url, item_count FROM friend_circle_sources WHERE enabled = 1 ORDER BY name ASC, id ASC LIMIT 200",
-    )
-    .all<{ id: number; name: string; avatar_url: string; item_count: number }>();
+  channelId?: number | null,
+): Promise<Array<{ id: number; name: string; avatarUrl: string; itemCount: number; pinned: boolean }>> {
+  const hasChannel =
+    channelId !== undefined && channelId !== null && Number.isInteger(channelId) && channelId > 0;
+  const sql = hasChannel
+    ? "SELECT id, name, avatar_url, item_count, pinned FROM friend_circle_sources WHERE enabled = 1 AND channel_id = ? ORDER BY pinned DESC, name ASC, id ASC LIMIT 200"
+    : "SELECT id, name, avatar_url, item_count, pinned FROM friend_circle_sources WHERE enabled = 1 ORDER BY pinned DESC, name ASC, id ASC LIMIT 200";
+  const stmt = hasChannel ? db.prepare(sql).bind(channelId) : db.prepare(sql);
+  const res = await stmt.all<{
+    id: number;
+    name: string;
+    avatar_url: string;
+    item_count: number;
+    pinned: number;
+  }>();
   return (res.results ?? []).map((r) => ({
     id: Number(r.id),
     name: r.name,
     avatarUrl: r.avatar_url ?? "",
     itemCount: Number(r.item_count ?? 0),
+    pinned: Number(r.pinned ?? 0) === 1,
   }));
 }
 
@@ -107,29 +145,42 @@ export async function getSourceById(
 export async function createSource(
   db: RinD1Database,
   input: {
+    channelId?: number;
     name: string;
     siteUrl: string;
     feedUrl: string;
     avatarUrl?: string;
     enabled?: boolean;
+    moderationMode?: FriendCircleModerationMode;
+    pinned?: boolean;
   },
   nowIso = new Date().toISOString(),
 ): Promise<FriendCircleSourceDTO> {
+  const channelId =
+    input.channelId && Number.isInteger(input.channelId) && input.channelId > 0
+      ? input.channelId
+      : DEFAULT_CHANNEL_ID;
   const enabled = input.enabled === false ? 0 : 1;
+  const moderationMode = input.moderationMode === "review" ? "review" : "auto";
+  const pinned = input.pinned ? 1 : 0;
+
   const row = await db
     .prepare(
       `INSERT INTO friend_circle_sources (
-        name, site_url, feed_url, avatar_url, enabled,
+        channel_id, name, site_url, feed_url, avatar_url, enabled, moderation_mode, pinned,
         last_status, last_error, last_fetched_at, item_count, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, 'pending', '', NULL, 0, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', NULL, 0, ?, ?)
       RETURNING *`,
     )
     .bind(
+      channelId,
       input.name.trim(),
       input.siteUrl.trim(),
       input.feedUrl.trim(),
       (input.avatarUrl ?? "").trim(),
       enabled,
+      moderationMode,
+      pinned,
       nowIso,
       nowIso,
     )
@@ -144,11 +195,14 @@ export async function updateSource(
   db: RinD1Database,
   id: number,
   input: {
+    channelId?: number;
     name?: string;
     siteUrl?: string;
     feedUrl?: string;
     avatarUrl?: string;
     enabled?: boolean;
+    moderationMode?: FriendCircleModerationMode;
+    pinned?: boolean;
   },
   nowIso = new Date().toISOString(),
 ): Promise<FriendCircleSourceDTO | null> {
@@ -158,16 +212,20 @@ export async function updateSource(
   const row = await db
     .prepare(
       `UPDATE friend_circle_sources
-       SET name = ?, site_url = ?, feed_url = ?, avatar_url = ?, enabled = ?, updated_at = ?
+       SET channel_id = ?, name = ?, site_url = ?, feed_url = ?, avatar_url = ?,
+           enabled = ?, moderation_mode = ?, pinned = ?, updated_at = ?
        WHERE id = ?
        RETURNING *`,
     )
     .bind(
+      input.channelId !== undefined ? input.channelId : existing.channelId,
       input.name !== undefined ? input.name.trim() : existing.name,
       input.siteUrl !== undefined ? input.siteUrl.trim() : existing.siteUrl,
       input.feedUrl !== undefined ? input.feedUrl.trim() : existing.feedUrl,
       input.avatarUrl !== undefined ? input.avatarUrl.trim() : existing.avatarUrl,
       input.enabled !== undefined ? (input.enabled ? 1 : 0) : existing.enabled ? 1 : 0,
+      input.moderationMode !== undefined ? input.moderationMode : existing.moderationMode,
+      input.pinned !== undefined ? (input.pinned ? 1 : 0) : existing.pinned ? 1 : 0,
       nowIso,
       id,
     )

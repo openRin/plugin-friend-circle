@@ -44,14 +44,22 @@ const formattedDate = computed(() => {
   <tr class="fc-row">
     <td class="fc-cell-source">
       <div class="fc-source-main">
-        <a
-          :href="props.source.siteUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="fc-source-name"
-        >
-          {{ props.source.name }}
-        </a>
+        <div class="fc-source-title-row">
+          <a
+            :href="props.source.siteUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="fc-source-name"
+          >
+            {{ props.source.name }}
+          </a>
+          <RinBadge v-if="props.source.pinned" tone="accent">
+            {{ t("friendCircle.pinnedBadge") }}
+          </RinBadge>
+          <RinBadge v-if="props.source.moderationMode === 'review'" tone="warning">
+            {{ t("friendCircle.reviewBadge") }}
+          </RinBadge>
+        </div>
         <span class="fc-source-feed">{{ props.source.feedUrl }}</span>
       </div>
     </td>
@@ -126,11 +134,21 @@ const formattedDate = computed(() => {
   min-width: 0;
 }
 
+.fc-source-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
 .fc-source-name {
   color: var(--rin-text);
   font-weight: 500;
   font-size: 0.875rem;
   text-decoration: none;
+  min-width: 0;
+  flex: 0 1 auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -173,11 +191,7 @@ const formattedDate = computed(() => {
 }
 
 @keyframes fc-rotate {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 </style>

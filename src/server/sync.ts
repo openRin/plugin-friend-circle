@@ -2,8 +2,10 @@ import type { RinD1Database } from "@openrin/contracts";
 import type { QueueService } from "@openrin/plugin-kernel/server";
 import { fetchAndParseFeed, type FetchLike } from "../lib/feed-fetcher.ts";
 import {
+  DEFAULT_CHANNEL_ID,
   FRIEND_CIRCLE_FETCH_TASK,
   MAX_CRON_SOURCES,
+  MAX_ITEMS_PER_SOURCE,
 } from "../lib/types.ts";
 import { sanitizeHttpUrl, validateExternalFeedUrl } from "../lib/url-guard.ts";
 import {
@@ -33,7 +35,14 @@ export async function syncSingleSource(
       fetchImpl: options?.fetchImpl,
       nowIso,
     });
-    const itemCount = await persistSourceSyncSuccess(db, sourceId, parsed.items, nowIso);
+    const itemCount = await persistSourceSyncSuccess(
+      db,
+      sourceId,
+      parsed.items,
+      nowIso,
+      MAX_ITEMS_PER_SOURCE,
+      source.moderationMode,
+    );
     return { ok: true, itemCount };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -113,8 +122,9 @@ async function discoverFeedUrl(
 
 export async function importFromFriendsTable(
   db: RinD1Database,
-  options?: { fetchImpl?: FetchLike; discover?: boolean; nowIso?: string },
+  options?: { fetchImpl?: FetchLike; discover?: boolean; nowIso?: string; channelId?: number },
 ): Promise<{ imported: number; skipped: number; tableFound: boolean }> {
+  const channelId = options?.channelId ?? DEFAULT_CHANNEL_ID;
   let rows: FriendTableRow[];
   try {
     const res = await db
@@ -131,7 +141,8 @@ export async function importFromFriendsTable(
   }
 
   const existingRes = await db
-    .prepare("SELECT feed_url FROM friend_circle_sources")
+    .prepare("SELECT feed_url FROM friend_circle_sources WHERE channel_id = ?")
+    .bind(channelId)
     .all<{ feed_url: string }>();
   const existingFeeds = new Set((existingRes.results ?? []).map((r) => r.feed_url.trim()));
 
@@ -169,6 +180,7 @@ export async function importFromFriendsTable(
       await createSource(
         db,
         {
+          channelId,
           name: (row.name || new URL(siteUrl).hostname).trim().slice(0, 120),
           siteUrl,
           feedUrl,

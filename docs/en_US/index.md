@@ -15,7 +15,9 @@
 
 ![Friend Circle /circle public timeline with source filter chips and random neighbor button](/screenshots/plugin-friend-circle-public.webp)
 
-![Friend Circle admin feed source manager and sync status table](/screenshots/plugin-friend-circle-admin.webp)
+![Friend Circle product wall channel /radar parsing JSON Feed 1.1 _openrin_product metadata with multi-platform icons](/screenshots/plugin-friend-circle-products.webp)
+
+![Friend Circle admin console with channel switcher, source manager, and moderation tab](/screenshots/plugin-friend-circle-admin.webp)
 
 ## Install & Quick Setup
 

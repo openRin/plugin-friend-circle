@@ -15,7 +15,9 @@
 
 ![友链朋友圈 /circle 公开时间线，支持按订阅源筛选与随机逛邻居](/screenshots/plugin-friend-circle-public.webp)
 
-![友链朋友圈后台订阅源管理与同步状态列表](/screenshots/plugin-friend-circle-admin.webp)
+![友链朋友圈产品墙频道 /radar，解析 JSON Feed 1.1 _openrin_product 扩展并展示多平台图标按钮](/screenshots/plugin-friend-circle-products.webp)
+
+![友链朋友圈后台订阅源管理、频道切换与审核屏蔽入口](/screenshots/plugin-friend-circle-admin.webp)
 
 ## 安装与快速配置
 

@@ -9,6 +9,12 @@
 - **SSRF & link safety**: Enforces `http:` / `https:` links only and blocks `localhost`, `.local`, and private IP literals (including across redirects).
 - **4-locale i18n & MCP ready**: Ships complete `en`, `zh-CN`, `zh-TW`, and `ja` dictionaries and exposes the `list_friend_circle` MCP tool.
 
+## Preview
+
+![Friend Circle /circle public timeline with source filter chips and random neighbor button](/screenshots/plugin-friend-circle-public.webp)
+
+![Friend Circle admin feed source manager and sync status table](/screenshots/plugin-friend-circle-admin.webp)
+
 ## Install & Quick Setup
 
 1. Add the plugin to `RIN_PLUGINS` in your OpenRin deployment environment:

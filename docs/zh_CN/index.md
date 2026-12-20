@@ -9,6 +9,12 @@
 - **SSRF 与链接安全防护**：严格校验 `http:` / `https:` 协议，拒绝 `localhost`、`.local` 及私网 IP 地址（含重定向跳转拦截）。
 - **双语与 AI 生态集成**：内置 `en` / `zh-CN` / `zh-TW` / `ja` 四语言界面，并向已启用的 MCP 服务注册 `list_friend_circle` 工具。
 
+## 界面预览
+
+![友链朋友圈 /circle 公开时间线，支持按订阅源筛选与随机逛邻居](/screenshots/plugin-friend-circle-public.webp)
+
+![友链朋友圈后台订阅源管理与同步状态列表](/screenshots/plugin-friend-circle-admin.webp)
+
 ## 安装与快速配置
 
 1. 在站点部署环境变量 `RIN_PLUGINS` 中加入本插件：

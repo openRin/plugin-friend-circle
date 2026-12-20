@@ -11,6 +11,12 @@ Official standalone OpenRin plugin that aggregates neighbor blogs' RSS 2.0, Atom
 - Vue 3 Admin console (`/admin/circle`) with source CRUD, search, pagination, one-click sync, and safe import from the `friends` table.
 - Optional MCP tool `list_friend_circle` and full 4-locale i18n (`en`, `zh-CN`, `zh-TW`, `ja`).
 
+## Preview
+
+<a href="https://docs.openrin.org/screenshots/plugin-friend-circle-public.webp"><img src="https://docs.openrin.org/screenshots/plugin-friend-circle-public-1440w.webp" alt="Friend Circle /circle public timeline with source filter chips and random neighbor button" /></a>
+
+<a href="https://docs.openrin.org/screenshots/plugin-friend-circle-admin.webp"><img src="https://docs.openrin.org/screenshots/plugin-friend-circle-admin-1440w.webp" alt="Friend Circle admin feed source manager and sync status table" /></a>
+
 ## Installation
 
 Add the plugin to `RIN_PLUGINS` in your OpenRin deployment:

@@ -8,8 +8,15 @@ import {
   getCircleNavLabel,
   registerFriendCirclePublicI18n,
 } from "./i18n/public.ts";
-import { buildMirrorPathsForLocales, matchCirclePath } from "./lib/paths.ts";
+import { renderSafeCardTemplate } from "./lib/card-template.ts";
 import {
+  buildMirrorPathsForChannelLocales,
+  matchAnyChannelPath,
+  matchAnyChannelRandomPath,
+} from "./lib/paths.ts";
+import {
+  DEFAULT_CHANNEL_ROUTE_PATH,
+  DEFAULT_CHANNEL_SLUG,
   FRIEND_CIRCLE_PLUGIN_ID,
   MAX_MIRROR_PAGES,
   PUBLIC_PAGE_SIZE,
@@ -17,11 +24,22 @@ import {
 import { ensureFriendCircleTables } from "./migrations.ts";
 import {
   countEnabledPublicItems,
+  getChannelByRoutePath,
+  listEnabledPublicChannels,
   listEnabledSourcesForFilter,
-  listPublicItems,
+  listPublicChannelItems,
   pickRandomItemUrl,
 } from "./server/repository.ts";
-import { type CirclePageData, renderCircleContent } from "./ssr/circle-view.tsx";
+import {
+  type CirclePageData,
+  renderCircleContent,
+  renderShowcaseSlotContent,
+} from "./ssr/circle-view.tsx";
+import {
+  isRouteAllowedByHint,
+  readRouteMap,
+  readShowcaseChannels,
+} from "./ssr/route-hints.ts";
 
 registerFriendCirclePublicI18n();
 
@@ -38,12 +56,21 @@ export type MirrorableSsrPageDefinition<TData> = SsrPageDefinition<TData> & {
 
 export async function buildCircleMirrorPaths(ctx: MirrorPathsContext): Promise<string[]> {
   await ensureFriendCircleTables(ctx.db);
-  const total = await countEnabledPublicItems(ctx.db);
-  const totalPages = Math.min(
-    MAX_MIRROR_PAGES,
-    Math.max(1, Math.ceil(total / Math.max(1, PUBLIC_PAGE_SIZE))),
-  );
-  return buildMirrorPathsForLocales(totalPages, ctx.locales, ctx.defaultLocale ?? "zh-CN");
+  const channels = await listEnabledPublicChannels(ctx.db);
+  const paths = new Set<string>();
+  const defaultLocale = ctx.defaultLocale ?? "zh-CN";
+
+  for (const ch of channels) {
+    const total = await countEnabledPublicItems(ctx.db, ch.id);
+    const totalPages = Math.min(
+      MAX_MIRROR_PAGES,
+      Math.max(1, Math.ceil(total / Math.max(1, PUBLIC_PAGE_SIZE))),
+    );
+    for (const p of buildMirrorPathsForChannelLocales(ch.routePath, totalPages, ctx.locales, defaultLocale)) {
+      paths.add(p);
+    }
+  }
+  return [...paths];
 }
 
 function resolveRequestedPage(url: URL, params: Record<string, string>): number {
@@ -64,11 +91,15 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
         (site) => {
           const s = site as unknown as ThemeSiteViewModel;
           const locale = typeof s.locale === "string" ? s.locale : "zh-CN";
+          const routeMap = readRouteMap(site, undefined);
+          if (routeMap && !Object.prototype.hasOwnProperty.call(routeMap, DEFAULT_CHANNEL_ROUTE_PATH)) {
+            return null;
+          }
           return {
             id: "friend-circle",
             label: getCircleNavLabel(locale),
             labelKey: "nav.friendCircle",
-            path: "/circle",
+            path: DEFAULT_CHANNEL_ROUTE_PATH,
             activePatterns: [/^\/circle(?:\/.*)?$/],
           };
         },
@@ -76,14 +107,31 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
       ),
     );
 
+    if (typeof ssr.addSlot === "function") {
+      ctx.onDispose(
+        ssr.addSlot("showcase:after-content", (slotCtx) => {
+          const channels = readShowcaseChannels(slotCtx.site);
+          if (channels.length === 0) return null;
+          const locale = typeof slotCtx.site.locale === "string" ? slotCtx.site.locale : "zh-CN";
+          return {
+            node: renderShowcaseSlotContent(channels, locale, slotCtx.renderIsland),
+          };
+        }),
+      );
+    }
+
     ctx.onDispose(
       ssr.addPage<null>({
         id: "friend-circle-random",
         priority: 10,
-        match: (path) => (path === "/circle/random" ? {} : null),
-        async load({ db }) {
+        match: matchAnyChannelRandomPath,
+        async load({ db, preloadedSite, site }, params) {
+          const routePath = params.routePath || DEFAULT_CHANNEL_ROUTE_PATH;
+          if (!isRouteAllowedByHint(routePath, preloadedSite, site)) return null;
           await ensureFriendCircleTables(db);
-          const target = (await pickRandomItemUrl(db)) ?? "/circle";
+          const channel = await getChannelByRoutePath(db, routePath);
+          if (!channel || !channel.enabled) return null;
+          const target = (await pickRandomItemUrl(db, undefined, channel.id)) ?? channel.routePath;
           return {
             data: null,
             rawResponse: {
@@ -105,9 +153,16 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
       id: "friend-circle",
       pluginId: FRIEND_CIRCLE_PLUGIN_ID,
       mirrorPaths: buildCircleMirrorPaths,
-      match: matchCirclePath,
-      async load({ db, url, preloadedSite }, params) {
+      match: matchAnyChannelPath,
+      async load({ db, url, preloadedSite, site }, params) {
+        const routePath = params.routePath || DEFAULT_CHANNEL_ROUTE_PATH;
+        // Zero-D1-query fast rejection when routeMap is present in site hint.
+        if (!isRouteAllowedByHint(routePath, preloadedSite, site)) return null;
+
         await ensureFriendCircleTables(db);
+        const channel = await getChannelByRoutePath(db, routePath);
+        if (!channel || !channel.enabled) return null;
+
         const page = resolveRequestedPage(url, params);
         const rawSource = url.searchParams.get("source");
         const parsedSource = rawSource ? Number(rawSource) : null;
@@ -117,12 +172,30 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
             : null;
 
         const [feed, sources] = await Promise.all([
-          listPublicItems(db, { page, pageSize: PUBLIC_PAGE_SIZE, sourceId }),
-          listEnabledSourcesForFilter(db),
+          listPublicChannelItems(db, channel.id, { page, pageSize: PUBLIC_PAGE_SIZE, sourceId }),
+          listEnabledSourcesForFilter(db, channel.id),
         ]);
+
+        const customTemplate = channel.cardTemplate.trim();
+        let customCardHtmlMap: Record<number, string> | undefined;
+        if (customTemplate) {
+          customCardHtmlMap = {};
+          for (const item of feed.items) {
+            customCardHtmlMap[item.id] = await renderSafeCardTemplate(customTemplate, item);
+          }
+        }
 
         return {
           data: {
+            channel: {
+              id: channel.id,
+              slug: channel.slug,
+              routePath: channel.routePath,
+              title: channel.title,
+              layout: channel.layout,
+              columns: channel.columns,
+              hasCustomTemplate: customTemplate.length > 0,
+            },
             items: feed.items,
             total: feed.total,
             page: feed.page,
@@ -131,6 +204,7 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
             sources,
             enabledSourceCount: feed.enabledSourceCount,
             totalAllItems: feed.totalAllItems,
+            customCardHtmlMap,
           },
           site: preloadedSite,
         };
@@ -142,6 +216,11 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
         const locale = typeof s.locale === "string" ? s.locale : "zh-CN";
         const defaultLocale = typeof s.defaultLocale === "string" ? s.defaultLocale : locale;
         const copy = getCircleCopy(locale);
+        const pageTitle =
+          pageData.channel.slug === DEFAULT_CHANNEL_SLUG && pageData.channel.title === "友链朋友圈"
+            ? copy.title
+            : pageData.channel.title;
+
         const islandNode = renderIsland({
           name: "friend-circle:circle",
           hydrate: "idle",
@@ -149,6 +228,10 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
             page: pageData.page,
             pageSize: pageData.pageSize,
             sourceId: pageData.sourceId,
+            channelSlug: pageData.channel.slug,
+            routePath: pageData.channel.routePath,
+            layout: pageData.channel.layout,
+            columns: pageData.channel.columns,
           },
         }) as SsrNode;
         const content = renderCircleContent(pageData, locale, islandNode, defaultLocale);
@@ -160,7 +243,7 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
               site={s}
               render={render as never}
               headerActions={slots.headerActions as never}
-              title={copy.title}
+              title={pageTitle}
             >
               {content as SsrNode}
             </Layout>

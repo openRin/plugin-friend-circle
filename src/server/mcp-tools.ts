@@ -1,15 +1,36 @@
 import type { McpToolDefinition } from "@openrin/plugin-kernel/server";
-import { PUBLIC_PAGE_SIZE } from "../lib/types.ts";
+import {
+  DEFAULT_CHANNEL_ID,
+  type FriendCircleItemStatus,
+  PUBLIC_PAGE_SIZE,
+} from "../lib/types.ts";
 import { ensureFriendCircleTables } from "../migrations.ts";
-import { listPublicItems } from "./repository.ts";
+import {
+  getChannelBySlug,
+  listPublicChannelItems,
+  updateItemStatuses,
+} from "./repository.ts";
+
+function isValidItemStatus(raw: unknown): raw is FriendCircleItemStatus {
+  return raw === "approved" || raw === "pending" || raw === "blocked";
+}
 
 export const FRIEND_CIRCLE_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "list_friend_circle",
-    description: "List latest aggregated posts from enabled Friend Circle neighbor feeds.",
+    description:
+      "List latest approved aggregated posts or product releases from an enabled Friend Circle channel.",
     inputSchema: {
       type: "object",
       properties: {
+        channelId: {
+          type: "number",
+          description: "Optional channel ID (defaults to 1 / circle)",
+        },
+        channelSlug: {
+          type: "string",
+          description: "Optional channel slug (overrides channelId when provided)",
+        },
         page: {
           type: "number",
           description: "1-based page number (default 1)",
@@ -31,10 +52,22 @@ export const FRIEND_CIRCLE_MCP_TOOLS: readonly McpToolDefinition[] = [
         return { data: { error: "Database unavailable" }, isError: true };
       }
       await ensureFriendCircleTables(db);
+      let channelId = DEFAULT_CHANNEL_ID;
+      if (typeof args.channelSlug === "string" && args.channelSlug.trim()) {
+        const ch = await getChannelBySlug(db, args.channelSlug);
+        if (!ch || !ch.enabled) {
+          return { data: { error: "Channel not found" }, isError: true };
+        }
+        channelId = ch.id;
+      } else if (args.channelId !== undefined) {
+        const parsed = Number(args.channelId);
+        if (Number.isInteger(parsed) && parsed > 0) channelId = parsed;
+      }
+
       const rawPage = Number(args.page ?? 1);
       const rawPageSize = Number(args.pageSize ?? PUBLIC_PAGE_SIZE);
       const rawSourceId = args.sourceId !== undefined ? Number(args.sourceId) : null;
-      const result = await listPublicItems(db, {
+      const result = await listPublicChannelItems(db, channelId, {
         page: Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1,
         pageSize:
           Number.isFinite(rawPageSize) && rawPageSize > 0
@@ -46,6 +79,48 @@ export const FRIEND_CIRCLE_MCP_TOOLS: readonly McpToolDefinition[] = [
             : null,
       });
       return { data: result };
+    },
+  },
+  {
+    name: "moderate_friend_circle_items",
+    description:
+      "Approve, hold as pending, or permanently block (tombstone) aggregated Friend Circle items.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ids: {
+          type: "array",
+          items: { type: "number" },
+          description: "Item IDs to update (1-100)",
+        },
+        status: {
+          type: "string",
+          enum: ["approved", "pending", "blocked"],
+          description: "Target moderation status",
+        },
+      },
+      required: ["ids", "status"],
+    },
+    mutating: true,
+    async execute(args, ctx) {
+      const db = ctx.rawDb ?? ctx.db;
+      if (!db) {
+        return { data: { error: "Database unavailable" }, isError: true };
+      }
+      if (!isValidItemStatus(args.status)) {
+        return { data: { error: "Invalid status" }, isError: true };
+      }
+      const rawIds = Array.isArray(args.ids) ? args.ids : [];
+      const ids = rawIds
+        .map((v) => Number(v))
+        .filter((n) => Number.isInteger(n) && n > 0)
+        .slice(0, 100);
+      if (ids.length === 0) {
+        return { data: { error: "No valid item IDs provided" }, isError: true };
+      }
+      await ensureFriendCircleTables(db);
+      const res = await updateItemStatuses(db, ids, args.status);
+      return { data: { ok: true, updated: res.updated, status: args.status } };
     },
   },
 ];

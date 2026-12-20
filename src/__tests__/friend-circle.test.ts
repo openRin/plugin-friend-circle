@@ -228,6 +228,7 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
       summary: `Summary ${i}`,
       author: "Alice",
       publishedAt: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(),
+      meta: null,
     }));
     // Insert twice with duplicate guid to verify dedup + pruning to 30
     await persistSourceSyncSuccess(db, src.id, items, "2026-12-19T00:00:00.000Z");
@@ -305,6 +306,7 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
         summary: `Excerpt ${i}`,
         author: "Neighbor",
         publishedAt: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(),
+        meta: null,
       })),
     );
 
@@ -387,6 +389,7 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
         summary: "From MCP",
         author: "M",
         publishedAt: "2026-12-18T00:00:00.000Z",
+        meta: null,
       },
     ]);
 
@@ -496,6 +499,7 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
         summary: `A ${i}`,
         author: "Alice",
         publishedAt: new Date(Date.UTC(2026, 11, 2, 0, i)).toISOString(),
+        meta: null,
       })),
     );
     await persistSourceSyncSuccess(db, srcB.id, [
@@ -506,6 +510,7 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
         summary: "B 0",
         author: "Bob",
         publishedAt: new Date(Date.UTC(2026, 11, 3, 0, 0)).toISOString(),
+        meta: null,
       },
     ]);
 
@@ -567,8 +572,8 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
     const circlePage = pages.get("friend-circle")!;
     expect(circlePage.pluginId).toBe("friend-circle");
     expect(typeof circlePage.mirrorPaths).toBe("function");
-    expect(circlePage.match("/circle")).toEqual({ page: "1" });
-    expect(circlePage.match("/circle/page/2")).toEqual({ page: "2" });
+    expect(circlePage.match("/circle")).toEqual({ routePath: "/circle", page: "1" });
+    expect(circlePage.match("/circle/page/2")).toEqual({ routePath: "/circle", page: "2" });
     expect(circlePage.match("/circle/page/0")).toBeNull();
     expect(circlePage.match("/circle/page/abc")).toBeNull();
 
@@ -589,6 +594,7 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
           summary: "Excerpt",
           author: `A${s}`,
           publishedAt: new Date(Date.UTC(2026, 11, 1, s, i)).toISOString(),
+          meta: null,
         })),
       );
     }
@@ -636,7 +642,15 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
       {
         name: "friend-circle:circle",
         hydrate: "idle",
-        props: { page: 2, pageSize: 20, sourceId: null },
+        props: {
+          page: 2,
+          pageSize: 20,
+          sourceId: null,
+          channelSlug: "circle",
+          routePath: "/circle",
+          layout: "article",
+          columns: 1,
+        },
       },
     ]);
     expect(html).toContain('data-fc-root="true"');

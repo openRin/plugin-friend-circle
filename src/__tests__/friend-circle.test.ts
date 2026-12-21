@@ -21,7 +21,7 @@ import {
   persistSourceSyncSuccess,
   updateSource,
 } from "../server/repository.ts";
-import { importFromFriendsTable } from "../server/sync.ts";
+import { importFromFriendsTable, syncSingleSource } from "../server/sync.ts";
 import { friendCircleServerPlugin } from "../server.ts";
 import {
   buildCircleMirrorPaths,
@@ -845,6 +845,43 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
     // Single-source sync does not set global dedupeKey
     await enqueueSourceSync(mockQueue as never, {}, undefined, [1], { createdBy: 7 });
     expect(startJobSpecs[1]?.dedupeKey).toBeNull();
+
+    // Failed sync reports friend name and feed URL in result and job.advance item label
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response("Bad Gateway", { status: 530 })) as unknown as typeof fetch;
+    try {
+      const srcRow = await getSourceById(db, 1);
+      const syncRes = await syncSingleSource(db, 1);
+      expect(syncRes.ok).toBe(false);
+      expect(syncRes.sourceName).toBe(srcRow!.name);
+      expect(syncRes.feedUrl).toBe(srcRow!.feedUrl);
+
+      const failAdvances: Array<{ outcome: string; detail?: { error?: string; item?: string } }> =
+        [];
+      await registeredHandler!(
+        { sourceId: 1 },
+        {
+          db,
+          env: {},
+          attempts: 1,
+          isFinalAttempt: true,
+          job: {
+            isCancelled: async () => false,
+            advance: async (outcome: string, detail?: { error?: string; item?: string }) => {
+              failAdvances.push({ outcome, detail });
+            },
+          },
+        },
+      );
+      expect(failAdvances).toHaveLength(1);
+      expect(failAdvances[0]?.outcome).toBe("failed");
+      expect(failAdvances[0]?.detail?.item).toBe(`${srcRow!.name} (${srcRow!.feedUrl})`);
+      expect(failAdvances[0]?.detail?.error).toContain("530");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
     raw.close();
   });
 });

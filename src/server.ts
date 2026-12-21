@@ -78,9 +78,12 @@ export const friendCircleServerPlugin = defineServerPlugin({
               if (result.ok) {
                 await job.advance("completed", { cacheScope: FRIEND_CIRCLE_CACHE_SCOPE });
               } else {
+                const itemLabel = result.sourceName
+                  ? `${result.sourceName}${result.feedUrl ? ` (${result.feedUrl})` : ""}`
+                  : `#${sourceId}`;
                 await job.advance("failed", {
                   error: result.error || "Feed sync failed",
-                  item: String(sourceId),
+                  item: itemLabel,
                 });
               }
             }

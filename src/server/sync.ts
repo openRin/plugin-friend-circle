@@ -26,7 +26,13 @@ export async function syncSingleSource(
   db: RinD1Database,
   sourceId: number,
   options?: { fetchImpl?: FetchLike; nowIso?: string },
-): Promise<{ ok: boolean; itemCount: number; error?: string }> {
+): Promise<{
+  ok: boolean;
+  itemCount: number;
+  error?: string;
+  sourceName?: string;
+  feedUrl?: string;
+}> {
   const source = await getSourceById(db, sourceId);
   if (!source) {
     return { ok: false, itemCount: 0, error: "Source not found" };
@@ -45,11 +51,17 @@ export async function syncSingleSource(
       MAX_ITEMS_PER_SOURCE,
       source.moderationMode,
     );
-    return { ok: true, itemCount };
+    return { ok: true, itemCount, sourceName: source.name, feedUrl: source.feedUrl };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await persistSourceSyncError(db, sourceId, message, nowIso);
-    return { ok: false, itemCount: source.itemCount, error: message };
+    return {
+      ok: false,
+      itemCount: source.itemCount,
+      error: message,
+      sourceName: source.name,
+      feedUrl: source.feedUrl,
+    };
   }
 }
 

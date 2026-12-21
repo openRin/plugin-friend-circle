@@ -102,5 +102,6 @@ export const friendCircleAdmin = {
     batchRestore: "Restore ({count})",
     moderationUpdated: "Updated {count} item(s)",
     selectAll: "Select all",
+    taskSync: "Sync Friend Circle feeds",
   },
 } as const;

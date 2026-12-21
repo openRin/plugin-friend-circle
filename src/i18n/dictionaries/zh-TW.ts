@@ -102,5 +102,6 @@ export const friendCircleAdmin = {
     batchRestore: "批次恢復 ({count})",
     moderationUpdated: "已更新 {count} 條內容狀態",
     selectAll: "全選",
+    taskSync: "抓取友鏈朋友圈訂閱源",
   },
 } as const;

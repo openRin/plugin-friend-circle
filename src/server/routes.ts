@@ -123,7 +123,9 @@ export function createFriendCircleRoutes(
       const queue = options?.getQueue?.();
       if (input.syncNow && created.enabled && queue) {
         const env = (c.env ?? {}) as unknown as Record<string, unknown>;
-        await enqueueSourceSync(queue, env, c.executionCtx, [created.id]).catch((err) => {
+        await enqueueSourceSync(queue, env, c.executionCtx, [created.id], {
+          createdBy: c.get("user")?.id ?? null,
+        }).catch((err) => {
           console.warn("[friend-circle] Failed to enqueue initial source sync:", err);
         });
       }
@@ -213,7 +215,9 @@ export function createFriendCircleRoutes(
     const queue = options?.getQueue?.();
     if (queue) {
       const env = (c.env ?? {}) as unknown as Record<string, unknown>;
-      await enqueueSourceSync(queue, env, c.executionCtx, [id]);
+      await enqueueSourceSync(queue, env, c.executionCtx, [id], {
+        createdBy: c.get("user")?.id ?? null,
+      });
       return c.json({ mode: "queued", queued: 1 });
     }
     const result = await syncSingleSource(db, id);
@@ -268,7 +272,9 @@ export function createFriendCircleRoutes(
     const queue = options?.getQueue?.();
     if (!queue) return c.json({ mode: "unavailable", queued: 0 });
     const env = (c.env ?? {}) as unknown as Record<string, unknown>;
-    const queued = await enqueueAllEnabledSources(db, queue, env, c.executionCtx);
+    const queued = await enqueueAllEnabledSources(db, queue, env, c.executionCtx, undefined, {
+      createdBy: c.get("user")?.id ?? null,
+    });
     return c.json({ mode: "queued", queued });
   });
 

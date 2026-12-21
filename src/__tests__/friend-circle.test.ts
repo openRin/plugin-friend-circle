@@ -720,4 +720,131 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
     expect(titleRow.match(/<RinBadge\b/g)?.length ?? 0).toBe(1);
     expect(titleRow).toContain("props.source.moderationMode === 'review'");
   });
+
+  test("registers unified task metadata, creates batch job via startJob, and honors cancellation", async () => {
+    const { enqueueAllEnabledSources, enqueueSourceSync } = await import("../server/sync.ts");
+    const { friendCircleServerPlugin } = await import("../server.ts");
+    const { db, raw } = createSqliteD1();
+    await ensureFriendCircleTables(db);
+    await createSource(db, {
+      name: "Alice",
+      siteUrl: "https://alice.example.com",
+      feedUrl: "https://alice.example.com/rss.xml",
+      enabled: true,
+    });
+
+    let registeredMeta: Record<string, unknown> | undefined;
+    let registeredHandler:
+      | ((data: Record<string, unknown>, ctx: Record<string, unknown>) => Promise<void>)
+      | undefined;
+    const startJobSpecs: Record<string, unknown>[] = [];
+    const enqueueBatchCalls: Array<{ tasks: unknown[]; options?: unknown }> = [];
+
+    const mockQueue = {
+      register: (
+        _type: string,
+        handler: (data: Record<string, unknown>, ctx: Record<string, unknown>) => Promise<void>,
+        meta?: Record<string, unknown>,
+      ) => {
+        registeredHandler = handler;
+        registeredMeta = meta;
+        return () => {};
+      },
+      enqueue: async () => "queue" as const,
+      enqueueBatch: async (
+        _env: Record<string, unknown>,
+        _execCtx: unknown,
+        tasks: unknown[],
+        options?: unknown,
+      ) => {
+        enqueueBatchCalls.push({ tasks, options });
+        return "queue" as const;
+      },
+      startJob: async (spec: Record<string, unknown>) => {
+        startJobSpecs.push(spec);
+        return { id: "fc-job-1", generation: 1 };
+      },
+    };
+
+    friendCircleServerPlugin.apply(
+      {
+        require: (name: string) => {
+          if (name === "db") return { raw: db };
+          if (name === "router") return { route: () => () => {} };
+          return undefined;
+        },
+        service: (name: string) => (name === "queue" ? mockQueue : undefined),
+        onDispose: () => {},
+      } as never,
+      {},
+    );
+
+    expect(registeredMeta).toEqual({
+      pluginId: "friend-circle",
+      title: "friendCircle.taskSync",
+      permission: "site:manage",
+      cacheScope: "plugin:friend-circle",
+      retryable: true,
+    });
+
+    const count = await enqueueAllEnabledSources(db, mockQueue as never, {}, undefined, 50, {
+      createdBy: 7,
+    });
+    expect(count).toBe(1);
+    expect(startJobSpecs[0]).toMatchObject({
+      type: "friend-circle:fetch-feed",
+      pluginId: "friend-circle",
+      dedupeKey: "friend-circle:sync",
+      total: 1,
+      cacheScope: "plugin:friend-circle",
+      createdBy: 7,
+    });
+    expect(enqueueBatchCalls[0]?.options).toEqual({
+      jobId: "fc-job-1",
+      generation: 1,
+      managed: true,
+    });
+
+    // Cancelled job exits before syncing
+    const advances: unknown[] = [];
+    await registeredHandler!(
+      { sourceId: 1 },
+      {
+        db,
+        env: {},
+        attempts: 1,
+        isFinalAttempt: true,
+        job: {
+          isCancelled: async () => true,
+          advance: async (outcome: string, detail?: unknown) => {
+            advances.push({ outcome, detail });
+          },
+        },
+      },
+    );
+    expect(advances).toHaveLength(0);
+
+    // Invalid sourceId skips cleanly
+    await registeredHandler!(
+      { sourceId: 0 },
+      {
+        db,
+        env: {},
+        attempts: 1,
+        isFinalAttempt: true,
+        job: {
+          isCancelled: async () => false,
+          advance: async (outcome: string, detail?: unknown) => {
+            advances.push({ outcome, detail });
+          },
+        },
+      },
+    );
+    expect(advances).toEqual([{ outcome: "skipped", detail: undefined }]);
+
+    // Single-source sync does not set global dedupeKey
+    await enqueueSourceSync(mockQueue as never, {}, undefined, [1], { createdBy: 7 });
+    expect(startJobSpecs[1]?.dedupeKey).toBeNull();
+    raw.close();
+  });
 });

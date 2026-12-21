@@ -557,4 +557,22 @@ describe("repository code hygiene guards", () => {
       });
     }
   });
+
+  test("security regressions: SSRF ranges, credential URLs, and MCP permissions/cacheScope", async () => {
+    const { isBlockedHost, sanitizeHttpUrl } = await import("../lib/url-guard.ts");
+    const { FRIEND_CIRCLE_MCP_TOOLS } = await import("../server/mcp-tools.ts");
+    const { FRIEND_CIRCLE_CACHE_SCOPE } = await import("../lib/types.ts");
+
+    expect(isBlockedHost("192.0.0.1")).toBe(true);
+    expect(isBlockedHost("192.88.99.1")).toBe(true);
+    expect(isBlockedHost("198.18.0.1")).toBe(true);
+    expect(isBlockedHost("224.0.0.1")).toBe(true);
+    expect(sanitizeHttpUrl("https://user:pass@example.com/feed.xml")).toBeNull();
+
+    const listTool = FRIEND_CIRCLE_MCP_TOOLS.find((t) => t.name === "list_friend_circle");
+    const modTool = FRIEND_CIRCLE_MCP_TOOLS.find((t) => t.name === "moderate_friend_circle_items");
+    expect(listTool?.anyPermissions).toEqual([]);
+    expect(modTool?.anyPermissions).toEqual(["site:manage"]);
+    expect(FRIEND_CIRCLE_CACHE_SCOPE.length).toBeGreaterThan(0);
+  });
 });

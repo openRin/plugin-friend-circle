@@ -80,6 +80,9 @@ export async function fetchAndParseFeed(
     });
 
     if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel().catch(() => {
+        // Best-effort cleanup before following redirect hop.
+      });
       const location = response.headers.get("location");
       if (!location) {
         throw new Error(`Feed redirect (${response.status}) missing Location header`);
@@ -102,6 +105,9 @@ export async function fetchAndParseFeed(
     }
 
     if (!response.ok) {
+      await response.body?.cancel().catch(() => {
+        // Best-effort cleanup before throwing HTTP status error.
+      });
       throw new Error(`Feed returned HTTP ${response.status}`);
     }
 

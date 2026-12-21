@@ -19,7 +19,7 @@ import {
   type UpdateSourceInput,
   UpdateSourceSchema,
 } from "../lib/types.ts";
-import { sanitizeHttpUrl, validateExternalFeedUrl } from "../lib/url-guard.ts";
+import { validateExternalFeedUrl } from "../lib/url-guard.ts";
 import { ensureFriendCircleTables } from "../migrations.ts";
 import {
   createSource,
@@ -100,7 +100,7 @@ export function createFriendCircleRoutes(
         const ch = await getChannelById(db, input.channelId);
         if (!ch) throw new AppError("NOT_FOUND", 404, "friendCircle.channelNotFound");
       }
-      const avatarUrl = input.avatarUrl ? (sanitizeHttpUrl(input.avatarUrl) ?? "") : "";
+      const avatarUrl = input.avatarUrl ? (validateExternalFeedUrl(input.avatarUrl) ?? "") : "";
       let created: Awaited<ReturnType<typeof createSource>>;
       try {
         created = await createSource(db, {
@@ -123,7 +123,9 @@ export function createFriendCircleRoutes(
       const queue = options?.getQueue?.();
       if (input.syncNow && created.enabled && queue) {
         const env = (c.env ?? {}) as unknown as Record<string, unknown>;
-        await enqueueSourceSync(queue, env, c.executionCtx, [created.id]).catch(() => {});
+        await enqueueSourceSync(queue, env, c.executionCtx, [created.id]).catch((err) => {
+          console.warn("[friend-circle] Failed to enqueue initial source sync:", err);
+        });
       }
       setCacheScope(c, FRIEND_CIRCLE_CACHE_SCOPE);
       return c.json({ item: created }, 201);
@@ -160,7 +162,9 @@ export function createFriendCircleRoutes(
       patch.feedUrl = safe;
     }
     if (input.avatarUrl !== undefined) {
-      patch.avatarUrl = input.avatarUrl.trim() ? (sanitizeHttpUrl(input.avatarUrl) ?? "") : "";
+      patch.avatarUrl = input.avatarUrl.trim()
+        ? (validateExternalFeedUrl(input.avatarUrl) ?? "")
+        : "";
     }
 
     let updated: Awaited<ReturnType<typeof updateSource>>;

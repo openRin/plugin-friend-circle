@@ -150,7 +150,9 @@ const fmtDate = (iso: string) => {
         <form class="fc-search-form" @submit.prevent="loadItems(1)">
           <RinInput
             v-model="query"
+            type="search"
             :placeholder="t('friendCircle.searchItemsPlaceholder')"
+            :aria-label="t('friendCircle.searchItemsPlaceholder')"
             @update:model-value="loadItems(1)"
           />
         </form>

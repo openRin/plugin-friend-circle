@@ -122,7 +122,9 @@ useTopbarPublicLink(() => ({
         <form class="fc-search-form" @submit.prevent="handleSearch">
           <RinInput
             v-model="query"
+            type="search"
             :placeholder="t('friendCircle.searchPlaceholder')"
+            :aria-label="t('friendCircle.searchPlaceholder')"
             @update:model-value="handleSearch"
           />
         </form>

@@ -1,6 +1,6 @@
 import type { RinD1Database } from "@openrin/contracts";
 import type { QueueService } from "@openrin/plugin-kernel/server";
-import { fetchAndParseFeed, type FetchLike } from "../lib/feed-fetcher.ts";
+import { type FetchLike, fetchAndParseFeed } from "../lib/feed-fetcher.ts";
 import {
   DEFAULT_CHANNEL_ID,
   FRIEND_CIRCLE_FETCH_TASK,

@@ -3,12 +3,12 @@ import { describe, expect, test } from "bun:test";
 import type { RinD1Database, RinD1PreparedStatement } from "@openrin/contracts";
 import { renderNode } from "@openrin/jsx";
 import type { SsrPageDefinition } from "@openrin/plugin-kernel/ssr";
+import manifest from "../../rin.plugin.json" with { type: "json" };
 import { fetchAndParseFeed } from "../lib/feed-fetcher.ts";
 import { parseFeed } from "../lib/feed-parser.ts";
 import { FRIEND_CIRCLE_FETCH_TASK, MAX_FEED_BYTES, MAX_MIRROR_PAGES } from "../lib/types.ts";
 import { validateExternalFeedUrl } from "../lib/url-guard.ts";
 import { ensureFriendCircleTables, FRIEND_CIRCLE_MIGRATIONS } from "../migrations.ts";
-import { friendCircleServerPlugin } from "../server.ts";
 import { FRIEND_CIRCLE_MCP_TOOLS } from "../server/mcp-tools.ts";
 import { createFriendCirclePublicRoutes } from "../server/public-routes.ts";
 import {
@@ -22,8 +22,12 @@ import {
   updateSource,
 } from "../server/repository.ts";
 import { importFromFriendsTable } from "../server/sync.ts";
-import { buildCircleMirrorPaths, friendCircleSsrPlugin, type MirrorableSsrPageDefinition } from "../ssr.tsx";
-import manifest from "../../rin.plugin.json" with { type: "json" };
+import { friendCircleServerPlugin } from "../server.ts";
+import {
+  buildCircleMirrorPaths,
+  friendCircleSsrPlugin,
+  type MirrorableSsrPageDefinition,
+} from "../ssr.tsx";
 
 function createSqliteD1(): { db: RinD1Database; raw: Database } {
   const raw = new Database(":memory:");
@@ -250,7 +254,9 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
     expect(errored?.lastError).toBe("HTTP 503");
 
     expect(await deleteSource(db, src.id)).toBe(true);
-    const remaining = raw.query("SELECT COUNT(*) AS c FROM friend_circle_items").get() as { c: number };
+    const remaining = raw.query("SELECT COUNT(*) AS c FROM friend_circle_items").get() as {
+      c: number;
+    };
     expect(remaining.c).toBe(0);
     raw.close();
   });
@@ -285,7 +291,13 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
 
     // Empty random fallback -> /circle
     const emptyRandom = await randomPage.load(
-      { path: "/circle/random", url: new URL("https://site.example/circle/random"), db, site: {}, preloadedSite: {} },
+      {
+        path: "/circle/random",
+        url: new URL("https://site.example/circle/random"),
+        db,
+        site: {},
+        preloadedSite: {},
+      },
       {},
     );
     expect(emptyRandom?.rawResponse?.status).toBe(302);
@@ -311,11 +323,19 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
     );
 
     const filledRandom = await randomPage.load(
-      { path: "/circle/random", url: new URL("https://site.example/circle/random"), db, site: {}, preloadedSite: {} },
+      {
+        path: "/circle/random",
+        url: new URL("https://site.example/circle/random"),
+        db,
+        site: {},
+        preloadedSite: {},
+      },
       {},
     );
     expect(filledRandom?.rawResponse?.status).toBe(302);
-    expect(filledRandom?.rawResponse?.headers?.Location).toMatch(/^https:\/\/neighbor\.example\/p\/\d+$/);
+    expect(filledRandom?.rawResponse?.headers?.Location).toMatch(
+      /^https:\/\/neighbor\.example\/p\/\d+$/,
+    );
 
     const loaded = await circlePage.load(
       {
@@ -327,7 +347,7 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
       },
       {},
     );
-    expect((loaded?.data as { items: unknown[] }).items).toHaveLength(2);
+    expect((loaded!.data as { items: unknown[] }).items).toHaveLength(2);
     const node = circlePage.render({
       data: loaded!.data,
       theme: {},
@@ -394,15 +414,18 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
     ]);
 
     const tool = FRIEND_CIRCLE_MCP_TOOLS[0]!;
-    const res = await tool.execute({ sourceId: src.id, page: 1, pageSize: 10 }, {
-      origin: "https://site.example",
-      headers: new Headers(),
-      user: null,
-      authMode: null,
-      sessionId: null,
-      rawDb: db,
-      internalFetch: async () => new Response(),
-    });
+    const res = await tool.execute(
+      { sourceId: src.id, page: 1, pageSize: 10 },
+      {
+        origin: "https://site.example",
+        headers: new Headers(),
+        user: null,
+        authMode: null,
+        sessionId: null,
+        rawDb: db,
+        internalFetch: async () => new Response(),
+      },
+    );
     const payload = res.data as { items: Array<{ title: string }>; total: number };
     expect(payload.total).toBe(1);
     expect(payload.items[0]!.title).toBe("MCP Entry");
@@ -546,7 +569,9 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
     const filledRandom = await app.fetch(new Request("https://site.example/random"));
     expect(filledRandom.status).toBe(302);
     expect(filledRandom.headers.get("Cache-Control")).toBe("no-store");
-    expect(filledRandom.headers.get("Location")).toMatch(/^https:\/\/(alice|bob)\.example\/p\/\d+$/);
+    expect(filledRandom.headers.get("Location")).toMatch(
+      /^https:\/\/(alice|bob)\.example\/p\/\d+$/,
+    );
     raw.close();
   });
 
@@ -621,10 +646,14 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
       },
       { page: "2" },
     );
-    expect((loaded?.data as { page: number; items: unknown[] }).page).toBe(2);
-    expect((loaded?.data as { items: unknown[] }).items).toHaveLength(20);
+    expect((loaded!.data as { page: number; items: unknown[] }).page).toBe(2);
+    expect((loaded!.data as { items: unknown[] }).items).toHaveLength(20);
 
-    const renderedIslands: Array<{ name: string; hydrate?: string; props: Record<string, unknown> }> = [];
+    const renderedIslands: Array<{
+      name: string;
+      hydrate?: string;
+      props: Record<string, unknown>;
+    }> = [];
     const node = circlePage.render({
       data: loaded!.data,
       theme: {},
@@ -658,9 +687,9 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
     expect(html).toContain('data-fc-list="true"');
     expect(html).toContain('data-fc-pagination="true"');
     expect(html).toContain('class="rin-circle-pagination-bar"');
-    expect(html).toContain('rin-circle-page-prev');
-    expect(html).toContain('rin-circle-page-info');
-    expect(html).toContain('rin-circle-page-next');
+    expect(html).toContain("rin-circle-page-prev");
+    expect(html).toContain("rin-circle-page-info");
+    expect(html).toContain("rin-circle-page-next");
     expect(html).toContain('href="/circle/page/3"');
     const css = await Bun.file(new URL("../styles.less", import.meta.url)).text();
     expect(css).toContain("grid-template-columns: 1fr auto 1fr;");

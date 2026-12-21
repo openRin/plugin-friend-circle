@@ -20,14 +20,43 @@ const ChannelEditorDialog = defineAsyncComponent(() => import("./ChannelEditorDi
 const ModerationItemsTab = defineAsyncComponent(() => import("./ModerationItemsTab.vue"));
 
 const {
-  t, channels, activeChannelId, activeChannel, activeTab,
-  channelDialogOpen, editingChannel, savingChannel,
-  items, total, page, pageSize, query, loading, hasLoaded,
-  syncingAll, importing, syncingIds, dialogOpen, editingSource, saving,
-  selectChannel, openNewChannel, openEditChannel, saveChannel, removeChannel,
-  copyApiUrl, refreshChannels,
-  handleSearch, goToPage, openCreate, openEdit, saveSource, removeSource,
-  syncOne, syncAll, importFriends,
+  t,
+  channels,
+  activeChannelId,
+  activeChannel,
+  activeTab,
+  channelDialogOpen,
+  editingChannel,
+  savingChannel,
+  items,
+  total,
+  page,
+  pageSize,
+  query,
+  loading,
+  hasLoaded,
+  syncingAll,
+  importing,
+  syncingIds,
+  dialogOpen,
+  editingSource,
+  saving,
+  selectChannel,
+  openNewChannel,
+  openEditChannel,
+  saveChannel,
+  removeChannel,
+  copyApiUrl,
+  refreshChannels,
+  handleSearch,
+  goToPage,
+  openCreate,
+  openEdit,
+  saveSource,
+  removeSource,
+  syncOne,
+  syncAll,
+  importFriends,
 } = useFriendCircleAdmin();
 
 const channelOptions = computed(() =>
@@ -38,8 +67,16 @@ const channelOptions = computed(() =>
 );
 
 const tabOptions = computed(() => [
-  { value: "sources", label: t("friendCircle.tabSources"), count: activeChannel.value?.sourceCount },
-  { value: "moderation", label: t("friendCircle.tabModeration"), count: activeChannel.value?.pendingCount || undefined },
+  {
+    value: "sources",
+    label: t("friendCircle.tabSources"),
+    count: activeChannel.value?.sourceCount,
+  },
+  {
+    value: "moderation",
+    label: t("friendCircle.tabModeration"),
+    count: activeChannel.value?.pendingCount || undefined,
+  },
 ]);
 
 useTopbarPublicLink(() => ({

@@ -50,7 +50,7 @@ export async function renderSafeCardTemplate(
   };
 
   const substituted = template.replace(/\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g, (_full, key: string) => {
-    return Object.prototype.hasOwnProperty.call(values, key) ? values[key]! : "";
+    return Object.hasOwn(values, key) ? values[key]! : "";
   });
 
   return sanitizeRenderedHtml(substituted);

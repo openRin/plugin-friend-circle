@@ -11,20 +11,35 @@ import {
 import { sanitizeHttpUrl } from "./url-guard.ts";
 
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
-  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
-  ndash: "–", mdash: "—", hellip: "…", copy: "©",
-  lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  ndash: "–",
+  mdash: "—",
+  hellip: "…",
+  copy: "©",
+  lsquo: "‘",
+  rsquo: "’",
+  ldquo: "“",
+  rdquo: "”",
 };
 
 export function decodeHtmlEntities(input: string): string {
   return input.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (full, entity: string) => {
     if (entity.startsWith("#x") || entity.startsWith("#X")) {
       const code = parseInt(entity.slice(2), 16);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : full;
     }
     if (entity.startsWith("#")) {
       const code = parseInt(entity.slice(1), 10);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : full;
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : full;
     }
     return NAMED_ENTITIES[entity.toLowerCase()] ?? full;
   });
@@ -42,7 +57,9 @@ function stripTagsToText(input: string, maxLength = MAX_SUMMARY_LENGTH): string 
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<!--[\s\S]*?-->/g, " ");
-  const collapsed = decodeHtmlEntities(withoutBlocks.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+  const collapsed = decodeHtmlEntities(withoutBlocks.replace(/<[^>]+>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
   if (collapsed.length <= maxLength) return collapsed;
   return `${collapsed.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`;
 }
@@ -67,8 +84,7 @@ function extractTagContent(block: string, tagNames: readonly string[]): string {
 function extractAllBlocks(xml: string, tagName: string): string[] {
   const re = new RegExp(`<${tagName}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tagName}>`, "gi");
   const blocks: string[] = [];
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(xml)) !== null) blocks.push(match[1] ?? "");
+  for (let m = re.exec(xml); m !== null; m = re.exec(xml)) blocks.push(m[1] ?? "");
   return blocks;
 }
 
@@ -106,7 +122,10 @@ function finalizeItems(items: ParsedFeedItem[]): ParsedFeedItem[] {
     .slice(0, MAX_ITEMS_PER_FETCH);
 }
 
-function extractProductMeta(entry: Record<string, unknown>, baseUrl: string): OpenRinProductMeta | null {
+function extractProductMeta(
+  entry: Record<string, unknown>,
+  baseUrl: string,
+): OpenRinProductMeta | null {
   const rawProd =
     entry._openrin_product && typeof entry._openrin_product === "object"
       ? (entry._openrin_product as Record<string, unknown>)
@@ -158,6 +177,10 @@ function extractProductMeta(entry: Record<string, unknown>, baseUrl: string): Op
   return meta.tagline || meta.version || meta.icon || meta.platforms?.length ? meta : null;
 }
 
+function strOr(v: unknown): string {
+  return typeof v === "string" ? v : "";
+}
+
 function parseJsonFeed(text: string, baseUrl: string, nowIso: string): ParsedFeedResult | null {
   let parsed: unknown;
   try {
@@ -166,56 +189,37 @@ function parseJsonFeed(text: string, baseUrl: string, nowIso: string): ParsedFee
     return null;
   }
   if (!parsed || typeof parsed !== "object") return null;
-  const rawItems = Array.isArray((parsed as Record<string, unknown>).items)
-    ? ((parsed as Record<string, unknown>).items as unknown[])
-    : null;
-  if (!rawItems) return null;
+  const rawItems = (parsed as Record<string, unknown>).items;
+  if (!Array.isArray(rawItems)) return null;
 
   const items: ParsedFeedItem[] = [];
   for (const raw of rawItems) {
     if (!raw || typeof raw !== "object") continue;
     const entry = raw as Record<string, unknown>;
-    const rawLink =
-      typeof entry.url === "string"
-        ? entry.url
-        : typeof entry.external_url === "string"
-          ? entry.external_url
-          : "";
-    const link = sanitizeHttpUrl(rawLink, baseUrl);
+    const link = sanitizeHttpUrl(strOr(entry.url) || strOr(entry.external_url), baseUrl);
     if (!link) continue;
-
     const rawGuid =
       typeof entry.id === "string" || typeof entry.id === "number" ? String(entry.id).trim() : link;
-    const title = stripTagsToText(typeof entry.title === "string" ? entry.title : link, 200) || link;
+    const title = stripTagsToText(strOr(entry.title) || link, 200) || link;
     const summaryRaw =
-      typeof entry.summary === "string"
-        ? entry.summary
-        : typeof entry.content_text === "string"
-          ? entry.content_text
-          : typeof entry.content_html === "string"
-            ? entry.content_html
-            : "";
+      strOr(entry.summary) || strOr(entry.content_text) || strOr(entry.content_html);
     const authorArr = Array.isArray(entry.authors) ? entry.authors : [];
-    const firstAuthor =
+    const authorObj =
       authorArr[0] && typeof authorArr[0] === "object"
-        ? (authorArr[0] as Record<string, unknown>).name
+        ? (authorArr[0] as Record<string, unknown>)
         : entry.author && typeof entry.author === "object"
-          ? (entry.author as Record<string, unknown>).name
-          : "";
-    const publishedRaw =
-      typeof entry.date_published === "string"
-        ? entry.date_published
-        : typeof entry.date_modified === "string"
-          ? entry.date_modified
-          : "";
-
+          ? (entry.author as Record<string, unknown>)
+          : null;
     items.push({
       guid: (rawGuid || link).slice(0, 500),
       title,
       link,
       summary: stripTagsToText(summaryRaw),
-      author: typeof firstAuthor === "string" ? stripTagsToText(firstAuthor, 100) : "",
-      publishedAt: normalizeIsoDate(publishedRaw, nowIso),
+      author: stripTagsToText(strOr(authorObj?.name), 100),
+      publishedAt: normalizeIsoDate(
+        strOr(entry.date_published) || strOr(entry.date_modified),
+        nowIso,
+      ),
       meta: extractProductMeta(entry, baseUrl),
     });
   }
@@ -233,9 +237,14 @@ function parseRssFeed(xml: string, baseUrl: string, nowIso: string): ParsedFeedR
       guid: (rawGuid || link).slice(0, 500),
       title: stripTagsToText(extractTagContent(block, ["title"]), 200) || link,
       link,
-      summary: stripTagsToText(extractTagContent(block, ["description", "content:encoded", "summary"])),
+      summary: stripTagsToText(
+        extractTagContent(block, ["description", "content:encoded", "summary"]),
+      ),
       author: stripTagsToText(extractTagContent(block, ["dc:creator", "author"]), 100),
-      publishedAt: normalizeIsoDate(extractTagContent(block, ["pubDate", "dc:date", "published", "updated"]), nowIso),
+      publishedAt: normalizeIsoDate(
+        extractTagContent(block, ["pubDate", "dc:date", "published", "updated"]),
+        nowIso,
+      ),
       meta: null,
     });
   }
@@ -261,7 +270,11 @@ function parseAtomFeed(xml: string, baseUrl: string, nowIso: string): ParsedFeed
   return { format: "atom", items: finalizeItems(items) };
 }
 
-export function parseFeed(raw: string, baseUrl: string, nowIso = new Date().toISOString()): ParsedFeedResult {
+export function parseFeed(
+  raw: string,
+  baseUrl: string,
+  nowIso = new Date().toISOString(),
+): ParsedFeedResult {
   const trimmed = raw.replace(/^\uFEFF/, "").trim();
   if (!trimmed) throw new Error("Feed response body is empty");
   if (trimmed.startsWith("{")) {
@@ -272,7 +285,11 @@ export function parseFeed(raw: string, baseUrl: string, nowIso = new Date().toIS
   if (/<entry(?:\s|>)/i.test(trimmed) && !/<item(?:\s|>)/i.test(trimmed)) {
     return parseAtomFeed(trimmed, baseUrl, nowIso);
   }
-  if (/<item(?:\s|>)/i.test(trimmed) || /<rss(?:\s|>)/i.test(trimmed) || /<channel(?:\s|>)/i.test(trimmed)) {
+  if (
+    /<item(?:\s|>)/i.test(trimmed) ||
+    /<rss(?:\s|>)/i.test(trimmed) ||
+    /<channel(?:\s|>)/i.test(trimmed)
+  ) {
     return parseRssFeed(trimmed, baseUrl, nowIso);
   }
   if (/<feed(?:\s|>)/i.test(trimmed)) return parseAtomFeed(trimmed, baseUrl, nowIso);

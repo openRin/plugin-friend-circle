@@ -3,11 +3,7 @@ import type { RinD1Database } from "@openrin/contracts";
 import type { SsrNode } from "@openrin/jsx";
 import { defineSsrPlugin, type SsrPageDefinition } from "@openrin/plugin-kernel/ssr";
 import type { RinTheme, ThemeSiteViewModel } from "@openrin/theme-sdk";
-import {
-  getCircleCopy,
-  getCircleNavLabel,
-  registerFriendCirclePublicI18n,
-} from "./i18n/public.ts";
+import { getCircleCopy, getCircleNavLabel, registerFriendCirclePublicI18n } from "./i18n/public.ts";
 import { renderSafeCardTemplate } from "./lib/card-template.ts";
 import {
   buildMirrorPathsForChannelLocales,
@@ -35,11 +31,7 @@ import {
   renderCircleContent,
   renderShowcaseSlotContent,
 } from "./ssr/circle-view.tsx";
-import {
-  isRouteAllowedByHint,
-  readRouteMap,
-  readShowcaseChannels,
-} from "./ssr/route-hints.ts";
+import { isRouteAllowedByHint, readRouteMap, readShowcaseChannels } from "./ssr/route-hints.ts";
 
 registerFriendCirclePublicI18n();
 
@@ -66,7 +58,12 @@ export async function buildCircleMirrorPaths(ctx: MirrorPathsContext): Promise<s
       MAX_MIRROR_PAGES,
       Math.max(1, Math.ceil(total / Math.max(1, PUBLIC_PAGE_SIZE))),
     );
-    for (const p of buildMirrorPathsForChannelLocales(ch.routePath, totalPages, ctx.locales, defaultLocale)) {
+    for (const p of buildMirrorPathsForChannelLocales(
+      ch.routePath,
+      totalPages,
+      ctx.locales,
+      defaultLocale,
+    )) {
       paths.add(p);
     }
   }
@@ -92,7 +89,7 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
           const s = site as unknown as ThemeSiteViewModel;
           const locale = typeof s.locale === "string" ? s.locale : "zh-CN";
           const routeMap = readRouteMap(site, undefined);
-          if (routeMap && !Object.prototype.hasOwnProperty.call(routeMap, DEFAULT_CHANNEL_ROUTE_PATH)) {
+          if (routeMap && !Object.hasOwn(routeMap, DEFAULT_CHANNEL_ROUTE_PATH)) {
             return null;
           }
           return {

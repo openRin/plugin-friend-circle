@@ -10,15 +10,6 @@ export {
   updateChannel,
 } from "./repository-channels.ts";
 export {
-  createSource,
-  deleteSource,
-  getSourceById,
-  listEnabledSourceIds,
-  listEnabledSourcesForFilter,
-  listSources,
-  updateSource,
-} from "./repository-sources.ts";
-export {
   countEnabledPublicItems,
   listAdminItems,
   listPublicChannelItems,
@@ -28,3 +19,12 @@ export {
   pickRandomItemUrl,
   updateItemStatuses,
 } from "./repository-items.ts";
+export {
+  createSource,
+  deleteSource,
+  getSourceById,
+  listEnabledSourceIds,
+  listEnabledSourcesForFilter,
+  listSources,
+  updateSource,
+} from "./repository-sources.ts";

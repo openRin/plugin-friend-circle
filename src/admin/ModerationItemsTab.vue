@@ -75,7 +75,11 @@ async function loadItems(targetPage = page.value): Promise<void> {
   }
 }
 
-watch(() => [props.channelId, statusFilter.value] as const, () => void loadItems(1), { immediate: true });
+watch(
+  () => [props.channelId, statusFilter.value] as const,
+  () => void loadItems(1),
+  { immediate: true },
+);
 
 function toggleAll(checked: boolean): void {
   selectedIds.value = checked ? new Set(items.value.map((i) => i.id)) : new Set();
@@ -88,7 +92,10 @@ function toggleOne(id: number, checked: boolean): void {
   selectedIds.value = next;
 }
 
-async function setStatusSingle(item: FriendCircleItemDTO, status: FriendCircleItemStatus): Promise<void> {
+async function setStatusSingle(
+  item: FriendCircleItemDTO,
+  status: FriendCircleItemStatus,
+): Promise<void> {
   if (mutating.value) return;
   mutating.value = true;
   try {

@@ -66,9 +66,10 @@ export function renderCircleContent(
   };
   const totalPages = Math.max(1, Math.ceil(data.total / Math.max(1, data.pageSize)));
   const localePrefix = getLocalePrefix(locale, defaultLocale, channel.routePath);
-  const displayTitle = channel.slug === DEFAULT_CHANNEL_SLUG && channel.title === "友链朋友圈"
-    ? copy.title
-    : channel.title;
+  const displayTitle =
+    channel.slug === DEFAULT_CHANNEL_SLUG && channel.title === "友链朋友圈"
+      ? copy.title
+      : channel.title;
   const randomHref =
     channel.routePath === DEFAULT_CHANNEL_ROUTE_PATH
       ? "/circle/random"
@@ -227,7 +228,11 @@ export function renderCircleContent(
 export function renderShowcaseSlotContent(
   channels: readonly FriendCircleShowcaseChannelEntry[],
   locale: string,
-  renderIsland: (opts: { name: string; props: Record<string, unknown>; hydrate?: "load" | "idle" | "visible" }) => unknown,
+  renderIsland: (opts: {
+    name: string;
+    props: Record<string, unknown>;
+    hydrate?: "load" | "idle" | "visible";
+  }) => unknown,
 ): SsrNode {
   const copy = getCircleCopy(locale);
   return (
@@ -260,18 +265,20 @@ export function renderShowcaseSlotContent(
               </a>
             </Row>
             <div data-fc-list="true" />
-            {renderIsland({
-              name: "friend-circle:circle",
-              hydrate: "visible",
-              props: {
-                channelSlug: ch.slug,
-                routePath: ch.routePath,
-                layout: ch.layout,
-                columns: ch.columns,
-                embedded: true,
-                pageSize: 6,
-              },
-            }) as SsrNode}
+            {
+              renderIsland({
+                name: "friend-circle:circle",
+                hydrate: "visible",
+                props: {
+                  channelSlug: ch.slug,
+                  routePath: ch.routePath,
+                  layout: ch.layout,
+                  columns: ch.columns,
+                  embedded: true,
+                  pageSize: 6,
+                },
+              }) as SsrNode
+            }
           </Column>
         </section>
       ))}

@@ -23,7 +23,8 @@ export async function persistSourceSyncSuccess(
   maxItemsPerSource = MAX_ITEMS_PER_SOURCE,
   moderationMode: FriendCircleModerationMode = "auto",
 ): Promise<number> {
-  const initialStatus: FriendCircleItemStatus = moderationMode === "review" ? "pending" : "approved";
+  const initialStatus: FriendCircleItemStatus =
+    moderationMode === "review" ? "pending" : "approved";
   const stmts = items.map((item) =>
     db
       .prepare(
@@ -177,10 +178,12 @@ export async function listPublicChannelItems(
   ]);
 
   const total = Number((countRes?.results?.[0] as { total?: number } | undefined)?.total ?? 0);
-  const stats = statsRes?.results?.[0] as { enabled_sources?: number; total_items?: number } | undefined;
-  const items = ((listRes?.results ?? []) as unknown as Parameters<typeof mapAdminItemRow>[0][]).map(
-    mapAdminItemRow,
-  );
+  const stats = statsRes?.results?.[0] as
+    | { enabled_sources?: number; total_items?: number }
+    | undefined;
+  const items = (
+    (listRes?.results ?? []) as unknown as Parameters<typeof mapAdminItemRow>[0][]
+  ).map(mapAdminItemRow);
   return {
     items,
     total,

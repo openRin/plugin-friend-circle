@@ -1,12 +1,5 @@
 export type ProductPlatformOs =
-  | "ios"
-  | "android"
-  | "macos"
-  | "windows"
-  | "linux"
-  | "web"
-  | "github"
-  | "direct";
+  "ios" | "android" | "macos" | "windows" | "linux" | "web" | "github" | "direct";
 
 export const PRODUCT_PLATFORM_OS_LIST: readonly ProductPlatformOs[] = [
   "ios",
@@ -31,9 +24,7 @@ export interface VectorIconPath {
  * Verified Iconify SVG path data for operating system & distribution platforms.
  * `web` and `direct` use Lucide icons (`Globe`, `Download`).
  */
-export const PLATFORM_VECTOR_PATHS: Readonly<
-  Partial<Record<ProductPlatformOs, VectorIconPath>>
-> = {
+export const PLATFORM_VECTOR_PATHS: Readonly<Partial<Record<ProductPlatformOs, VectorIconPath>>> = {
   ios: {
     source: "simple-icons:apple",
     viewBox: "0 0 24 24",

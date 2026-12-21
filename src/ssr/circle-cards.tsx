@@ -64,12 +64,7 @@ function renderArticleCard(item: FriendCircleItemDTO, pinnedLabel: string): SsrN
           </time>
         </Row>
 
-        <a
-          href={safeLink}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="rin-circle-title-link"
-        >
+        <a href={safeLink} target="_blank" rel="noopener noreferrer" class="rin-circle-title-link">
           <span class="rin-circle-title">{item.title}</span>
           <Icon icon={ExternalLink} size={13} class="rin-circle-ext-icon" />
         </a>
@@ -109,7 +104,7 @@ function renderProductCard(
             rel="noopener noreferrer"
             class="rin-circle-product-icon-wrap"
             tabindex="-1"
-            aria-hidden="true"
+            aria-label={item.title}
           >
             {safeIcon ? (
               <img src={safeIcon} alt="" loading="lazy" class="rin-circle-product-icon" />
@@ -220,9 +215,7 @@ export function renderCircleItems(opts: RenderCardsOptions): SsrNode {
   if (hasCustom) {
     return (
       <div class="rin-circle-grid" data-layout={layout} data-columns={String(columns)}>
-        {items.map((item) =>
-          renderCustomCard(item, customCardHtmlMap[item.id] ?? ""),
-        )}
+        {items.map((item) => renderCustomCard(item, customCardHtmlMap[item.id] ?? ""))}
       </div>
     );
   }

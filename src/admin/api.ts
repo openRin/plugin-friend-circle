@@ -64,7 +64,10 @@ export const friendCircleApi = {
     return mutateJson<{ item: FriendCircleChannelDTO }>("POST", `${BASE}/channels`, input);
   },
 
-  updateChannel(id: number, input: Partial<ChannelPayload>): Promise<{ item: FriendCircleChannelDTO }> {
+  updateChannel(
+    id: number,
+    input: Partial<ChannelPayload>,
+  ): Promise<{ item: FriendCircleChannelDTO }> {
     return mutateJson<{ item: FriendCircleChannelDTO }>("PATCH", `${BASE}/channels/${id}`, input);
   },
 
@@ -93,7 +96,10 @@ export const friendCircleApi = {
     return mutateJson<{ item: FriendCircleSourceDTO }>("POST", `${BASE}/sources`, input);
   },
 
-  updateSource(id: number, input: Partial<SourcePayload>): Promise<{ item: FriendCircleSourceDTO }> {
+  updateSource(
+    id: number,
+    input: Partial<SourcePayload>,
+  ): Promise<{ item: FriendCircleSourceDTO }> {
     return mutateJson<{ item: FriendCircleSourceDTO }>("PATCH", `${BASE}/sources/${id}`, input);
   },
 
@@ -111,7 +117,9 @@ export const friendCircleApi = {
 
   importFromFriends(channelId?: number): Promise<ImportFriendsResponse> {
     const qs = channelId ? `?channelId=${encodeURIComponent(String(channelId))}` : "";
-    return apiRequest<ImportFriendsResponse>(`${BASE}/import-from-friends${qs}`, { method: "POST" });
+    return apiRequest<ImportFriendsResponse>(`${BASE}/import-from-friends${qs}`, {
+      method: "POST",
+    });
   },
 
   listItems(params: {

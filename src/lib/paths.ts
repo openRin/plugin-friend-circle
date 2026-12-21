@@ -90,7 +90,8 @@ export function buildChannelHref(
   locale?: string,
   defaultLocale?: string,
 ): string {
-  const cleanRoute = (routePath.startsWith("/") ? routePath : `/${routePath}`).replace(/\/+$/, "") || "/circle";
+  const cleanRoute =
+    (routePath.startsWith("/") ? routePath : `/${routePath}`).replace(/\/+$/, "") || "/circle";
   const safePage = Number.isSafeInteger(page) && page > 1 ? page : 1;
   if (sourceId && Number.isInteger(sourceId) && sourceId > 0) {
     const params = new URLSearchParams();
@@ -147,7 +148,8 @@ export function buildMirrorPathsForChannelLocales(
   locales?: readonly string[],
   defaultLocale = "zh-CN",
 ): string[] {
-  const cleanRoute = (routePath.startsWith("/") ? routePath : `/${routePath}`).replace(/\/+$/, "") || "/circle";
+  const cleanRoute =
+    (routePath.startsWith("/") ? routePath : `/${routePath}`).replace(/\/+$/, "") || "/circle";
   const rawLocales = locales && locales.length > 0 ? locales : [defaultLocale];
   const paths = new Set<string>();
   const normalizedDefault = normalizeLocaleTag(defaultLocale);

@@ -65,5 +65,5 @@ export function isRouteAllowedByHint(
 ): boolean {
   const routeMap = readRouteMap(preloadedSite, site);
   if (!routeMap) return true;
-  return Object.prototype.hasOwnProperty.call(routeMap, routePath);
+  return Object.hasOwn(routeMap, routePath);
 }

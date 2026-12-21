@@ -679,4 +679,16 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
     expect(vue).not.toContain("fc-status-dot");
     expect(vue).toContain('if (props.source.lastStatus === "error") return "danger";');
   });
+
+  test("SourceRow renders pinned as a subtle Pin icon instead of a stacked RinBadge", async () => {
+    const vue = await Bun.file(new URL("../admin/SourceRow.vue", import.meta.url)).text();
+    const titleRowMatch = vue.match(/<div class="fc-source-title-row">([\s\S]*?)<\/div>/);
+    expect(titleRowMatch).not.toBeNull();
+    const titleRow = titleRowMatch![1]!;
+    expect(titleRow).toContain('<Pin :size="13"');
+    expect(titleRow).toContain(":title=\"t('friendCircle.pinnedBadge')\"");
+    expect(titleRow).toContain(":aria-label=\"t('friendCircle.pinnedBadge')\"");
+    expect(titleRow.match(/<RinBadge\b/g)?.length ?? 0).toBe(1);
+    expect(titleRow).toContain("props.source.moderationMode === 'review'");
+  });
 });

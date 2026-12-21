@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useAdminI18n } from "@openrin/admin-runtime";
 import { RinBadge, RinButton, RinRow } from "@openrin/ui";
-import { Pencil, RefreshCw, Trash2 } from "lucide-vue-next";
+import { Pencil, Pin, RefreshCw, Trash2 } from "lucide-vue-next";
 import { computed } from "vue";
 import type { FriendCircleSourceDTO } from "../lib/types.ts";
 
@@ -53,9 +53,15 @@ const formattedDate = computed(() => {
           >
             {{ props.source.name }}
           </a>
-          <RinBadge v-if="props.source.pinned" tone="accent">
-            {{ t("friendCircle.pinnedBadge") }}
-          </RinBadge>
+          <span
+            v-if="props.source.pinned"
+            class="fc-pinned-icon"
+            role="img"
+            :title="t('friendCircle.pinnedBadge')"
+            :aria-label="t('friendCircle.pinnedBadge')"
+          >
+            <Pin :size="13" aria-hidden="true" />
+          </span>
           <RinBadge v-if="props.source.moderationMode === 'review'" tone="warning">
             {{ t("friendCircle.reviewBadge") }}
           </RinBadge>
@@ -156,6 +162,14 @@ const formattedDate = computed(() => {
   &:hover {
     color: var(--rin-accent);
   }
+}
+
+.fc-pinned-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--rin-accent);
+  opacity: 0.85;
 }
 
 .fc-source-feed {

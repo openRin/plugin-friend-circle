@@ -72,12 +72,7 @@ export const friendCircleServerPlugin = defineServerPlugin({
         cron.register(FRIEND_CIRCLE_CRON_ID, async (cronCtx) => {
           if (!queueService) return;
           await ensureFriendCircleTables(cronCtx.db);
-          await enqueueAllEnabledSources(
-            cronCtx.db,
-            queueService,
-            cronCtx.env,
-            cronCtx.execCtx,
-          );
+          await enqueueAllEnabledSources(cronCtx.db, queueService, cronCtx.env, cronCtx.execCtx);
         }),
       );
     };

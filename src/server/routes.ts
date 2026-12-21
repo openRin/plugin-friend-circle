@@ -101,7 +101,7 @@ export function createFriendCircleRoutes(
         if (!ch) throw new AppError("NOT_FOUND", 404, "friendCircle.channelNotFound");
       }
       const avatarUrl = input.avatarUrl ? (sanitizeHttpUrl(input.avatarUrl) ?? "") : "";
-      let created;
+      let created: Awaited<ReturnType<typeof createSource>>;
       try {
         created = await createSource(db, {
           channelId: input.channelId,
@@ -163,7 +163,7 @@ export function createFriendCircleRoutes(
       patch.avatarUrl = input.avatarUrl.trim() ? (sanitizeHttpUrl(input.avatarUrl) ?? "") : "";
     }
 
-    let updated;
+    let updated: Awaited<ReturnType<typeof updateSource>>;
     try {
       updated = await updateSource(db, id, patch);
     } catch (err) {

@@ -177,7 +177,9 @@ FROM friend_circle_sources`,
   } else {
     if (!sourceCols.has("moderation_mode")) {
       await db
-        .prepare(`ALTER TABLE friend_circle_sources ADD COLUMN moderation_mode TEXT NOT NULL DEFAULT 'auto'`)
+        .prepare(
+          `ALTER TABLE friend_circle_sources ADD COLUMN moderation_mode TEXT NOT NULL DEFAULT 'auto'`,
+        )
         .run();
     }
     if (!sourceCols.has("pinned")) {

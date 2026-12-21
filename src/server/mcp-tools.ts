@@ -1,15 +1,7 @@
 import type { McpToolDefinition } from "@openrin/plugin-kernel/server";
-import {
-  DEFAULT_CHANNEL_ID,
-  type FriendCircleItemStatus,
-  PUBLIC_PAGE_SIZE,
-} from "../lib/types.ts";
+import { DEFAULT_CHANNEL_ID, type FriendCircleItemStatus, PUBLIC_PAGE_SIZE } from "../lib/types.ts";
 import { ensureFriendCircleTables } from "../migrations.ts";
-import {
-  getChannelBySlug,
-  listPublicChannelItems,
-  updateItemStatuses,
-} from "./repository.ts";
+import { getChannelBySlug, listPublicChannelItems, updateItemStatuses } from "./repository.ts";
 
 function isValidItemStatus(raw: unknown): raw is FriendCircleItemStatus {
   return raw === "approved" || raw === "pending" || raw === "blocked";

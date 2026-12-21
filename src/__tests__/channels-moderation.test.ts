@@ -7,7 +7,11 @@ import { renderNode } from "@openrin/jsx";
 import type { SsrPageDefinition, SsrSlotProvider } from "@openrin/plugin-kernel/ssr";
 import { renderSafeCardTemplate } from "../lib/card-template.ts";
 import { parseFeed } from "../lib/feed-parser.ts";
-import { matchAnyChannelPath, normalizeChannelRoutePath, RESERVED_TOP_LEVEL_SLUGS } from "../lib/paths.ts";
+import {
+  matchAnyChannelPath,
+  normalizeChannelRoutePath,
+  RESERVED_TOP_LEVEL_SLUGS,
+} from "../lib/paths.ts";
 import { ensureFriendCircleTables, FRIEND_CIRCLE_MIGRATIONS } from "../migrations.ts";
 import { FRIEND_CIRCLE_MCP_TOOLS } from "../server/mcp-tools.ts";
 import { createFriendCirclePublicRoutes } from "../server/public-routes.ts";
@@ -148,7 +152,10 @@ describe("channels, reserved routes, and 0-D1 404 guard", () => {
     expect(normalizeChannelRoutePath("indie-apps/")).toBe("/indie-apps");
     expect(normalizeChannelRoutePath("/nested/path")).toBeNull();
     expect(matchAnyChannelPath("/indie-apps")).toEqual({ routePath: "/indie-apps", page: "1" });
-    expect(matchAnyChannelPath("/indie-apps/page/3")).toEqual({ routePath: "/indie-apps", page: "3" });
+    expect(matchAnyChannelPath("/indie-apps/page/3")).toEqual({
+      routePath: "/indie-apps",
+      page: "3",
+    });
   });
 
   test("channel CRUD syncs site_settings and blocks deleting the last channel", async () => {
@@ -390,7 +397,12 @@ describe("moderation tombstones, pinned ordering, and CORS API", () => {
     const initialPub = await listPublicChannelItems(db, ch.id, { page: 1, pageSize: 10 });
     expect(initialPub.items.map((i) => i.title)).toEqual(["Newer Unpinned"]);
 
-    const pending = await listAdminItems(db, { channelId: ch.id, status: "pending", page: 1, pageSize: 10 });
+    const pending = await listAdminItems(db, {
+      channelId: ch.id,
+      status: "pending",
+      page: 1,
+      pageSize: 10,
+    });
     expect(pending.total).toBe(2);
     const rev1 = pending.items.find((i) => i.guid === "rev-1")!;
     const rev2 = pending.items.find((i) => i.guid === "rev-2")!;
@@ -432,7 +444,14 @@ describe("moderation tombstones, pinned ordering, and CORS API", () => {
         meta: null,
       })),
     ];
-    await persistSourceSyncSuccess(db, reviewSrc.id, resyncItems, "2026-12-20T00:00:00.000Z", 5, "review");
+    await persistSourceSyncSuccess(
+      db,
+      reviewSrc.id,
+      resyncItems,
+      "2026-12-20T00:00:00.000Z",
+      5,
+      "review",
+    );
 
     const blockedCheck = raw
       .query("SELECT status FROM friend_circle_items WHERE source_id = ? AND guid = 'rev-2'")
@@ -507,7 +526,10 @@ describe("repository code hygiene guards", () => {
       const lines = content.split("\n").length;
 
       expect({ rel, tooLong: lines > 300, lines }).toEqual({ rel, tooLong: false, lines });
-      expect({ rel, hasLeftBorder: /\b(border-left|border-inline-start)\s*:/i.test(content) }).toEqual({
+      expect({
+        rel,
+        hasLeftBorder: /\b(border-left|border-inline-start)\s*:/i.test(content),
+      }).toEqual({
         rel,
         hasLeftBorder: false,
       });
@@ -523,10 +545,12 @@ describe("repository code hygiene guards", () => {
         rel,
         hasNodeImport: false,
       });
-      expect({ rel, hasUiStyleImport: /@import\s+["']@openrin\/ui\/styles/.test(content) }).toEqual({
-        rel,
-        hasUiStyleImport: false,
-      });
+      expect({ rel, hasUiStyleImport: /@import\s+["']@openrin\/ui\/styles/.test(content) }).toEqual(
+        {
+          rel,
+          hasUiStyleImport: false,
+        },
+      );
       expect({ rel, hasShowcaseImport: /plugin-showcase/.test(content) }).toEqual({
         rel,
         hasShowcaseImport: false,

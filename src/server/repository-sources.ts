@@ -98,7 +98,9 @@ export async function listSources(
 export async function listEnabledSourcesForFilter(
   db: RinD1Database,
   channelId?: number | null,
-): Promise<Array<{ id: number; name: string; avatarUrl: string; itemCount: number; pinned: boolean }>> {
+): Promise<
+  Array<{ id: number; name: string; avatarUrl: string; itemCount: number; pinned: boolean }>
+> {
   const hasChannel =
     channelId !== undefined && channelId !== null && Number.isInteger(channelId) && channelId > 0;
   const sql = hasChannel
@@ -128,7 +130,9 @@ export async function listEnabledSourceIds(db: RinD1Database, limit: number): Pr
     )
     .bind(Math.max(1, limit))
     .all<{ id: number }>();
-  return (res.results ?? []).map((r) => Number(r.id)).filter((id) => Number.isInteger(id) && id > 0);
+  return (res.results ?? [])
+    .map((r) => Number(r.id))
+    .filter((id) => Number.isInteger(id) && id > 0);
 }
 
 export async function getSourceById(

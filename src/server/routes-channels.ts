@@ -12,12 +12,7 @@ import {
   UpdateChannelSchema,
 } from "../lib/types.ts";
 import { ensureFriendCircleTables } from "../migrations.ts";
-import {
-  createChannel,
-  deleteChannel,
-  listChannels,
-  updateChannel,
-} from "./repository.ts";
+import { createChannel, deleteChannel, listChannels, updateChannel } from "./repository.ts";
 
 function parseId(raw: string | undefined): number {
   const num = Number(raw);
@@ -56,7 +51,7 @@ export function registerChannelAdminRoutes(
         throw new AppError("BAD_REQUEST", 400, "friendCircle.reservedRoute");
       }
 
-      let created;
+      let created: Awaited<ReturnType<typeof createChannel>>;
       try {
         created = await createChannel(db, {
           slug,
@@ -111,7 +106,7 @@ export function registerChannelAdminRoutes(
     if (input.enabled !== undefined) patch.enabled = input.enabled;
     if (input.sortOrder !== undefined) patch.sortOrder = input.sortOrder;
 
-    let updated;
+    let updated: Awaited<ReturnType<typeof updateChannel>>;
     try {
       updated = await updateChannel(db, id, patch);
     } catch (err) {

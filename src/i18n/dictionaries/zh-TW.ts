@@ -69,7 +69,8 @@ export const friendCircleAdmin = {
     columnsUnit: "{n} 欄",
     cardTemplateLabel: "自訂卡片模板（可選）",
     cardTemplatePlaceholder: "留空則使用上方預設版型",
-    cardTemplateHint: "可用變數：{{title}}、{{summary}}、{{link}}、{{icon}}、{{version}}、{{source.name}}、{{source.avatar}}、{{publishedAt}}、{{platforms}}（輸出前自動透過 HTMLRewriter 淨化）",
+    cardTemplateHint:
+      "可用變數：{{title}}、{{summary}}、{{link}}、{{icon}}、{{version}}、{{source.name}}、{{source.avatar}}、{{publishedAt}}、{{platforms}}（輸出前自動透過 HTMLRewriter 淨化）",
     mountShowcaseSlotLabel: "掛載到 Showcase 頁面底部插槽",
     showInNavLabel: "在站點導覽中顯示",
     channelEnabledLabel: "啟用頻道",

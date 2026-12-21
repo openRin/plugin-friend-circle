@@ -4,13 +4,7 @@ import { Icon } from "@openrin/ui/ssr";
 import { Download, Globe } from "lucide";
 import { PLATFORM_VECTOR_PATHS, type ProductPlatformOs } from "../lib/platform-icons.ts";
 
-export function PlatformIcon({
-  os,
-  size = 13,
-}: {
-  os: ProductPlatformOs;
-  size?: number;
-}): SsrNode {
+export function PlatformIcon({ os, size = 13 }: { os: ProductPlatformOs; size?: number }): SsrNode {
   if (os === "web") {
     return <Icon icon={Globe} size={size} class="rin-circle-platform-svg" />;
   }

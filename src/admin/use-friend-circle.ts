@@ -142,8 +142,14 @@ export function useFriendCircleAdmin() {
 
   const handleSearch = () => void loadSources(1);
   const goToPage = (nextPage: number) => void loadSources(nextPage);
-  const openCreate = () => { editingSource.value = null; dialogOpen.value = true; };
-  const openEdit = (source: FriendCircleSourceDTO) => { editingSource.value = source; dialogOpen.value = true; };
+  const openCreate = () => {
+    editingSource.value = null;
+    dialogOpen.value = true;
+  };
+  const openEdit = (source: FriendCircleSourceDTO) => {
+    editingSource.value = source;
+    dialogOpen.value = true;
+  };
 
   async function saveSource(payload: SourcePayload): Promise<void> {
     if (saving.value) return;
@@ -152,7 +158,10 @@ export function useFriendCircleAdmin() {
       if (editingSource.value) {
         await friendCircleApi.updateSource(editingSource.value.id, payload);
       } else {
-        await friendCircleApi.createSource({ ...payload, channelId: payload.channelId ?? activeChannelId.value });
+        await friendCircleApi.createSource({
+          ...payload,
+          channelId: payload.channelId ?? activeChannelId.value,
+        });
       }
       toast.success(t("friendCircle.saved"));
       dialogOpen.value = false;
@@ -186,7 +195,8 @@ export function useFriendCircleAdmin() {
     syncingIds.value = new Set(syncingIds.value).add(source.id);
     try {
       const res = await friendCircleApi.syncSource(source.id);
-      if (res.mode === "queued") toast.success(t("friendCircle.syncQueued", { count: res.queued ?? 1 }));
+      if (res.mode === "queued")
+        toast.success(t("friendCircle.syncQueued", { count: res.queued ?? 1 }));
       else if (res.ok) toast.success(t("friendCircle.syncDone", { count: res.itemCount ?? 0 }));
       else toast.error(t("friendCircle.syncFailed", { error: res.error ?? "Unknown" }));
       await Promise.all([loadSources(page.value), loadChannels()]);
@@ -217,7 +227,10 @@ export function useFriendCircleAdmin() {
     importing.value = true;
     try {
       const res = await friendCircleApi.importFromFriends(activeChannelId.value);
-      if (!res.tableFound) { toast.info(t("friendCircle.importNoTable")); return; }
+      if (!res.tableFound) {
+        toast.info(t("friendCircle.importNoTable"));
+        return;
+      }
       toast.success(t("friendCircle.importDone", { imported: res.imported, skipped: res.skipped }));
       await Promise.all([loadSources(1), loadChannels()]);
     } catch (err) {
@@ -238,13 +251,42 @@ export function useFriendCircleAdmin() {
   });
 
   return {
-    t, channels, activeChannelId, activeChannel, activeTab,
-    channelDialogOpen, editingChannel, savingChannel,
-    items, total, page, pageSize: ADMIN_PAGE_SIZE, query, loading, hasLoaded,
-    syncingAll, importing, syncingIds, dialogOpen, editingSource, saving,
-    selectChannel, openNewChannel, openEditChannel, saveChannel, removeChannel,
-    copyApiUrl, refreshChannels,
-    handleSearch, goToPage, openCreate, openEdit, saveSource, removeSource,
-    syncOne, syncAll, importFriends,
+    t,
+    channels,
+    activeChannelId,
+    activeChannel,
+    activeTab,
+    channelDialogOpen,
+    editingChannel,
+    savingChannel,
+    items,
+    total,
+    page,
+    pageSize: ADMIN_PAGE_SIZE,
+    query,
+    loading,
+    hasLoaded,
+    syncingAll,
+    importing,
+    syncingIds,
+    dialogOpen,
+    editingSource,
+    saving,
+    selectChannel,
+    openNewChannel,
+    openEditChannel,
+    saveChannel,
+    removeChannel,
+    copyApiUrl,
+    refreshChannels,
+    handleSearch,
+    goToPage,
+    openCreate,
+    openEdit,
+    saveSource,
+    removeSource,
+    syncOne,
+    syncAll,
+    importFriends,
   };
 }

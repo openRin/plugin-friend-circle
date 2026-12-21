@@ -69,7 +69,8 @@ export const friendCircleAdmin = {
     columnsUnit: "{n} 列",
     cardTemplateLabel: "カスタムカードテンプレート（任意）",
     cardTemplatePlaceholder: "空欄の場合はプリセットレイアウトを使用",
-    cardTemplateHint: "変数: {{title}}, {{summary}}, {{link}}, {{icon}}, {{version}}, {{source.name}}, {{source.avatar}}, {{publishedAt}}, {{platforms}}（HTMLRewriter でサニタイズ）",
+    cardTemplateHint:
+      "変数: {{title}}, {{summary}}, {{link}}, {{icon}}, {{version}}, {{source.name}}, {{source.avatar}}, {{publishedAt}}, {{platforms}}（HTMLRewriter でサニタイズ）",
     mountShowcaseSlotLabel: "Showcase ページ下部に埋め込む",
     showInNavLabel: "サイトナビに表示",
     channelEnabledLabel: "チャンネルを有効化",

@@ -1,13 +1,11 @@
 import type { RinD1Database } from "@openrin/contracts";
 import type { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
-import { setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { normalizeChannelRoutePath, normalizeChannelSlug } from "../lib/paths.ts";
 import {
   type CreateChannelInput,
   CreateChannelSchema,
-  FRIEND_CIRCLE_CACHE_SCOPE,
   type UpdateChannelInput,
   UpdateChannelSchema,
 } from "../lib/types.ts";
@@ -71,7 +69,6 @@ export function registerChannelAdminRoutes(
         }
         throw err;
       }
-      setCacheScope(c, FRIEND_CIRCLE_CACHE_SCOPE);
       return c.json({ item: created }, 201);
     },
   );
@@ -118,7 +115,6 @@ export function registerChannelAdminRoutes(
     if (!updated) {
       throw new AppError("NOT_FOUND", 404, "friendCircle.channelNotFound");
     }
-    setCacheScope(c as never, FRIEND_CIRCLE_CACHE_SCOPE);
     return c.json({ item: updated });
   };
 
@@ -144,7 +140,6 @@ export function registerChannelAdminRoutes(
     if (outcome === "last_channel") {
       throw new AppError("BAD_REQUEST", 400, "friendCircle.cannotDeleteLastChannel");
     }
-    setCacheScope(c, FRIEND_CIRCLE_CACHE_SCOPE);
     return c.json({ ok: true });
   });
 }

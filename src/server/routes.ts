@@ -3,7 +3,6 @@ import { Router } from "@openrin/contracts/router";
 import type { QueueService } from "@openrin/plugin-kernel/server";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
-import { setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { registerFriendCircleServerErrors } from "../i18n/errors.ts";
 import {
@@ -12,7 +11,6 @@ import {
   BatchUpdateItemStatusSchema,
   type CreateSourceInput,
   CreateSourceSchema,
-  FRIEND_CIRCLE_CACHE_SCOPE,
   type FriendCircleItemStatus,
   type UpdateItemStatusInput,
   UpdateItemStatusSchema,
@@ -129,7 +127,6 @@ export function createFriendCircleRoutes(
           console.warn("[friend-circle] Failed to enqueue initial source sync:", err);
         });
       }
-      setCacheScope(c, FRIEND_CIRCLE_CACHE_SCOPE);
       return c.json({ item: created }, 201);
     },
   );
@@ -179,7 +176,6 @@ export function createFriendCircleRoutes(
       throw err;
     }
     if (!updated) throw new AppError("NOT_FOUND", 404, "friendCircle.sourceNotFound");
-    setCacheScope(c as never, FRIEND_CIRCLE_CACHE_SCOPE);
     return c.json({ item: updated });
   };
 
@@ -201,7 +197,6 @@ export function createFriendCircleRoutes(
     if (!(await deleteSource(db, id))) {
       throw new AppError("NOT_FOUND", 404, "friendCircle.sourceNotFound");
     }
-    setCacheScope(c, FRIEND_CIRCLE_CACHE_SCOPE);
     return c.json({ ok: true });
   });
 
@@ -221,7 +216,6 @@ export function createFriendCircleRoutes(
       return c.json({ mode: "queued", queued: 1 });
     }
     const result = await syncSingleSource(db, id);
-    setCacheScope(c, FRIEND_CIRCLE_CACHE_SCOPE);
     return c.json({ mode: "inline", ...result });
   });
 
@@ -248,7 +242,6 @@ export function createFriendCircleRoutes(
       const id = parseId(c.req.param("id"));
       const { status } = c.req.valid<UpdateItemStatusInput>("json");
       const res = await updateItemStatuses(db, [id], status);
-      setCacheScope(c, FRIEND_CIRCLE_CACHE_SCOPE);
       return c.json({ ok: res.updated > 0, updated: res.updated, status });
     },
   );
@@ -261,7 +254,6 @@ export function createFriendCircleRoutes(
       await ensureFriendCircleTables(db);
       const { ids, status } = c.req.valid<BatchUpdateItemStatusInput>("json");
       const res = await updateItemStatuses(db, ids, status);
-      setCacheScope(c, FRIEND_CIRCLE_CACHE_SCOPE);
       return c.json({ ok: true, updated: res.updated, status });
     },
   );
@@ -283,7 +275,6 @@ export function createFriendCircleRoutes(
     await ensureFriendCircleTables(db);
     const channelId = parseOptionalInt(c.req.query("channelId")) ?? undefined;
     const result = await importFromFriendsTable(db, { channelId });
-    if (result.imported > 0) setCacheScope(c, FRIEND_CIRCLE_CACHE_SCOPE);
     return c.json(result);
   });
 

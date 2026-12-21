@@ -1,6 +1,7 @@
 import { defineServerPlugin, type QueueService } from "@openrin/plugin-kernel/server";
 import { registerFriendCircleServerErrors } from "./i18n/errors.ts";
 import {
+  FRIEND_CIRCLE_CACHE_SCOPE,
   FRIEND_CIRCLE_CRON_ID,
   FRIEND_CIRCLE_FETCH_TASK,
   FRIEND_CIRCLE_PLUGIN_ID,
@@ -40,13 +41,58 @@ export const friendCircleServerPlugin = defineServerPlugin({
       queue: QueueService,
       onDispose: (fn: () => void | Promise<void>) => void,
     ) => {
+      type TaskJobHandleLike = {
+        isCancelled(): Promise<boolean>;
+        advance(
+          outcome: "completed" | "skipped" | "failed",
+          detail?: { error?: string; item?: string; cacheScope?: string | null },
+        ): Promise<void>;
+      };
+      type RegisterWithMeta = (
+        taskType: string,
+        handler: (
+          data: Record<string, unknown>,
+          qCtx: Parameters<Parameters<QueueService["register"]>[1]>[1] & {
+            job?: TaskJobHandleLike;
+          },
+        ) => Promise<void>,
+        meta?: Record<string, unknown>,
+      ) => () => void | Promise<void>;
+
       onDispose(
-        queue.register(FRIEND_CIRCLE_FETCH_TASK, async (data, qCtx) => {
-          const sourceId = Number(data.sourceId);
-          if (!Number.isInteger(sourceId) || sourceId <= 0) return;
-          await ensureFriendCircleTables(qCtx.db);
-          await syncSingleSource(qCtx.db, sourceId);
-        }),
+        (queue.register as unknown as RegisterWithMeta)(
+          FRIEND_CIRCLE_FETCH_TASK,
+          async (data, qCtx) => {
+            const job = qCtx.job;
+            if (job && (await job.isCancelled())) {
+              return;
+            }
+            const sourceId = Number(data.sourceId);
+            if (!Number.isInteger(sourceId) || sourceId <= 0) {
+              if (job) await job.advance("skipped");
+              return;
+            }
+            await ensureFriendCircleTables(qCtx.db);
+            const result = await syncSingleSource(qCtx.db, sourceId);
+            if (job) {
+              if (result.ok) {
+                await job.advance("completed", { cacheScope: FRIEND_CIRCLE_CACHE_SCOPE });
+              } else {
+                await job.advance("failed", {
+                  error: result.error || "Feed sync failed",
+                  item: String(sourceId),
+                });
+              }
+            }
+          },
+          {
+            pluginId: FRIEND_CIRCLE_PLUGIN_ID,
+            title: "friendCircle.taskSync",
+            permission: "site:manage",
+            cacheScope: FRIEND_CIRCLE_CACHE_SCOPE,
+            retryable: true,
+          },
+        ),
       );
     };
 

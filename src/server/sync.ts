@@ -3,7 +3,9 @@ import type { QueueService } from "@openrin/plugin-kernel/server";
 import { type FetchLike, fetchAndParseFeed } from "../lib/feed-fetcher.ts";
 import {
   DEFAULT_CHANNEL_ID,
+  FRIEND_CIRCLE_CACHE_SCOPE,
   FRIEND_CIRCLE_FETCH_TASK,
+  FRIEND_CIRCLE_PLUGIN_ID,
   MAX_CRON_SOURCES,
   MAX_ITEMS_PER_SOURCE,
 } from "../lib/types.ts";
@@ -51,11 +53,34 @@ export async function syncSingleSource(
   }
 }
 
+interface TaskCapableQueueService extends QueueService {
+  startJob?: (spec: {
+    type: string;
+    pluginId?: string;
+    title?: string;
+    permission?: string;
+    createdBy?: number | null;
+    dedupeKey?: string | null;
+    total?: number;
+    status?: "scheduled" | "queued" | "running";
+    cacheScope?: string | null;
+    supersedeActive?: boolean;
+  }) => Promise<{ id: string; generation: number } | null>;
+  cancelJob?: (jobId: string) => Promise<unknown>;
+  enqueueBatch(
+    env: Record<string, unknown>,
+    execCtx: unknown,
+    tasks: readonly { type: string; data: Record<string, unknown> }[],
+    options?: { jobId?: string; generation?: number; managed?: boolean },
+  ): Promise<"queue" | "async">;
+}
+
 export async function enqueueSourceSync(
   queue: QueueService,
   env: Record<string, unknown>,
   execCtx: unknown,
   sourceIds: readonly number[],
+  options?: { createdBy?: number | null; dedupeKey?: string | null },
 ): Promise<number> {
   const tasks = sourceIds
     .filter((id) => Number.isInteger(id) && id > 0)
@@ -64,7 +89,45 @@ export async function enqueueSourceSync(
       data: { sourceId },
     }));
   if (tasks.length === 0) return 0;
-  await queue.enqueueBatch(env, execCtx, tasks);
+
+  const taskQueue = queue as TaskCapableQueueService;
+  const job =
+    typeof taskQueue.startJob === "function"
+      ? await taskQueue
+          .startJob({
+            type: FRIEND_CIRCLE_FETCH_TASK,
+            pluginId: FRIEND_CIRCLE_PLUGIN_ID,
+            title: "friendCircle.taskSync",
+            permission: "site:manage",
+            createdBy: options?.createdBy ?? null,
+            dedupeKey: options?.dedupeKey ?? null,
+            total: tasks.length,
+            status: "queued",
+            cacheScope: FRIEND_CIRCLE_CACHE_SCOPE,
+            supersedeActive: Boolean(options?.dedupeKey),
+          })
+          .catch((err) => {
+            console.warn("[friend-circle] Failed to start background job:", err);
+            return null;
+          })
+      : null;
+
+  try {
+    if (job) {
+      await taskQueue.enqueueBatch(env, execCtx, tasks, {
+        jobId: job.id,
+        generation: job.generation,
+        managed: true,
+      });
+    } else {
+      await queue.enqueueBatch(env, execCtx, tasks);
+    }
+  } catch (err) {
+    if (job && typeof taskQueue.cancelJob === "function") {
+      await taskQueue.cancelJob(job.id).catch(() => {});
+    }
+    throw err;
+  }
   return tasks.length;
 }
 
@@ -74,9 +137,13 @@ export async function enqueueAllEnabledSources(
   env: Record<string, unknown>,
   execCtx: unknown,
   limit = MAX_CRON_SOURCES,
+  options?: { createdBy?: number | null },
 ): Promise<number> {
   const ids = await listEnabledSourceIds(db, limit);
-  return enqueueSourceSync(queue, env, execCtx, ids);
+  return enqueueSourceSync(queue, env, execCtx, ids, {
+    createdBy: options?.createdBy ?? null,
+    dedupeKey: "friend-circle:sync",
+  });
 }
 
 interface FriendTableRow {

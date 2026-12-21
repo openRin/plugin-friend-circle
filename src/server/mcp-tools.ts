@@ -1,5 +1,10 @@
 import type { McpToolDefinition } from "@openrin/plugin-kernel/server";
-import { DEFAULT_CHANNEL_ID, type FriendCircleItemStatus, PUBLIC_PAGE_SIZE } from "../lib/types.ts";
+import {
+  DEFAULT_CHANNEL_ID,
+  FRIEND_CIRCLE_CACHE_SCOPE,
+  type FriendCircleItemStatus,
+  PUBLIC_PAGE_SIZE,
+} from "../lib/types.ts";
 import { ensureFriendCircleTables } from "../migrations.ts";
 import { getChannelBySlug, listPublicChannelItems, updateItemStatuses } from "./repository.ts";
 
@@ -38,6 +43,7 @@ export const FRIEND_CIRCLE_MCP_TOOLS: readonly McpToolDefinition[] = [
       },
     },
     mutating: false,
+    anyPermissions: [],
     async execute(args, ctx) {
       const db = ctx.rawDb ?? ctx.db;
       if (!db) {
@@ -94,6 +100,7 @@ export const FRIEND_CIRCLE_MCP_TOOLS: readonly McpToolDefinition[] = [
       required: ["ids", "status"],
     },
     mutating: true,
+    anyPermissions: ["site:manage"],
     async execute(args, ctx) {
       const db = ctx.rawDb ?? ctx.db;
       if (!db) {
@@ -112,7 +119,11 @@ export const FRIEND_CIRCLE_MCP_TOOLS: readonly McpToolDefinition[] = [
       }
       await ensureFriendCircleTables(db);
       const res = await updateItemStatuses(db, ids, args.status);
-      return { data: { ok: true, updated: res.updated, status: args.status } };
+      return {
+        data: { ok: true, updated: res.updated, status: args.status },
+        mutated: true,
+        cacheScope: FRIEND_CIRCLE_CACHE_SCOPE,
+      };
     },
   },
 ];

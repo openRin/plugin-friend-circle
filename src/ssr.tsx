@@ -17,7 +17,7 @@ import {
   MAX_MIRROR_PAGES,
   PUBLIC_PAGE_SIZE,
 } from "./lib/types.ts";
-import { ensureFriendCircleTables } from "./migrations.ts";
+import { withFriendCircleSchema } from "./migrations.ts";
 import {
   countEnabledPublicItems,
   getChannelByRoutePath,
@@ -47,8 +47,7 @@ export type MirrorableSsrPageDefinition<TData> = SsrPageDefinition<TData> & {
 };
 
 export async function buildCircleMirrorPaths(ctx: MirrorPathsContext): Promise<string[]> {
-  await ensureFriendCircleTables(ctx.db);
-  const channels = await listEnabledPublicChannels(ctx.db);
+  const channels = await withFriendCircleSchema(ctx.db, () => listEnabledPublicChannels(ctx.db));
   const paths = new Set<string>();
   const defaultLocale = ctx.defaultLocale ?? "zh-CN";
 
@@ -125,8 +124,9 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
         async load({ db, preloadedSite, site }, params) {
           const routePath = params.routePath || DEFAULT_CHANNEL_ROUTE_PATH;
           if (!isRouteAllowedByHint(routePath, preloadedSite, site)) return null;
-          await ensureFriendCircleTables(db);
-          const channel = await getChannelByRoutePath(db, routePath);
+          const channel = await withFriendCircleSchema(db, () =>
+            getChannelByRoutePath(db, routePath),
+          );
           if (!channel || !channel.enabled) return null;
           const target = (await pickRandomItemUrl(db, undefined, channel.id)) ?? channel.routePath;
           return {
@@ -156,8 +156,9 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
         // Zero-D1-query fast rejection when routeMap is present in site hint.
         if (!isRouteAllowedByHint(routePath, preloadedSite, site)) return null;
 
-        await ensureFriendCircleTables(db);
-        const channel = await getChannelByRoutePath(db, routePath);
+        const channel = await withFriendCircleSchema(db, () =>
+          getChannelByRoutePath(db, routePath),
+        );
         if (!channel || !channel.enabled) return null;
 
         const page = resolveRequestedPage(url, params);

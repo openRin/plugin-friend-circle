@@ -18,7 +18,7 @@ import {
   UpdateSourceSchema,
 } from "../lib/types.ts";
 import { validateExternalFeedUrl } from "../lib/url-guard.ts";
-import { ensureFriendCircleTables } from "../migrations.ts";
+import { ensureFriendCircleTables, withFriendCircleSchema } from "../migrations.ts";
 import {
   createSource,
   deleteSource,
@@ -73,12 +73,13 @@ export function createFriendCircleRoutes(
 
   app.get("/sources", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureFriendCircleTables(db);
     const page = Number(c.req.query("page") ?? "1") || 1;
     const pageSize = Number(c.req.query("pageSize") ?? String(ADMIN_PAGE_SIZE)) || ADMIN_PAGE_SIZE;
     const query = c.req.query("q") ?? "";
     const channelId = parseOptionalInt(c.req.query("channelId"));
-    const result = await listSources(db, { page, pageSize, query, channelId });
+    const result = await withFriendCircleSchema(db, () =>
+      listSources(db, { page, pageSize, query, channelId }),
+    );
     return c.json(result);
   });
 
@@ -221,15 +222,16 @@ export function createFriendCircleRoutes(
 
   app.get("/items", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureFriendCircleTables(db);
-    const result = await listAdminItems(db, {
-      channelId: parseOptionalInt(c.req.query("channelId")),
-      sourceId: parseOptionalInt(c.req.query("sourceId")),
-      status: parseItemStatusFilter(c.req.query("status")),
-      query: c.req.query("q") ?? "",
-      page: Number(c.req.query("page") ?? "1") || 1,
-      pageSize: Number(c.req.query("pageSize") ?? String(ADMIN_PAGE_SIZE)) || ADMIN_PAGE_SIZE,
-    });
+    const result = await withFriendCircleSchema(db, () =>
+      listAdminItems(db, {
+        channelId: parseOptionalInt(c.req.query("channelId")),
+        sourceId: parseOptionalInt(c.req.query("sourceId")),
+        status: parseItemStatusFilter(c.req.query("status")),
+        query: c.req.query("q") ?? "",
+        page: Number(c.req.query("page") ?? "1") || 1,
+        pageSize: Number(c.req.query("pageSize") ?? String(ADMIN_PAGE_SIZE)) || ADMIN_PAGE_SIZE,
+      }),
+    );
     return c.json(result);
   });
 

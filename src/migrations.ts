@@ -225,4 +225,22 @@ export async function ensureFriendCircleTables(db: RinD1Database): Promise<void>
   return task;
 }
 
+export function isMissingFriendCircleSchemaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /no such (?:table|column)/i.test(msg);
+}
+
+export async function withFriendCircleSchema<T>(
+  db: RinD1Database,
+  fn: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!isMissingFriendCircleSchemaError(err)) throw err;
+    await ensureFriendCircleTables(db);
+    return fn();
+  }
+}
+
 export default FRIEND_CIRCLE_MIGRATIONS;

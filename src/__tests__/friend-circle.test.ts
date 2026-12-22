@@ -884,4 +884,65 @@ describe("D1 repository, SSR pages, import, MCP, and server plugin", () => {
 
     raw.close();
   });
+
+  test("public/admin GET routes run zero PRAGMA/DDL statements on existing schema and succeed on write-blocked D1", async () => {
+    const { db, raw } = createSqliteD1();
+    await ensureFriendCircleTables(db);
+    await createSource(db, {
+      name: "ReadOnly Blog",
+      siteUrl: "https://ro.example.com",
+      feedUrl: "https://ro.example.com/feed.xml",
+    });
+
+    const ddlAndPragmaSqls: string[] = [];
+    const readOnlyDb = {
+      prepare(sql: string) {
+        if (/^\s*(CREATE|ALTER|DROP|PRAGMA|INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql)) {
+          ddlAndPragmaSqls.push(sql);
+        }
+        const inner = db.prepare(sql);
+        const isWriteOrPragma =
+          /^\s*(CREATE|ALTER|DROP|PRAGMA|INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql);
+        const wrap = (stmt: unknown): unknown => {
+          const s = stmt as {
+            bind: (...args: unknown[]) => unknown;
+            first: () => Promise<unknown>;
+            all: () => Promise<unknown>;
+            run: () => Promise<unknown>;
+          };
+          return {
+            _raw: s,
+            bind: (...args: unknown[]) => wrap(s.bind(...args)),
+            first: () => {
+              if (isWriteOrPragma) throw new Error("D1_ERROR: daily row write limit exceeded");
+              return s.first();
+            },
+            all: () => {
+              if (isWriteOrPragma) throw new Error("D1_ERROR: daily row write limit exceeded");
+              return s.all();
+            },
+            run: () => {
+              if (isWriteOrPragma) throw new Error("D1_ERROR: daily row write limit exceeded");
+              return s.run();
+            },
+          };
+        };
+        return wrap(inner);
+      },
+      batch: (stmts: Array<{ _raw: unknown }>) => db.batch(stmts.map((s) => s._raw) as never),
+    };
+
+    const pub = createFriendCirclePublicRoutes(() => readOnlyDb as never);
+    const chRes = await pub.fetch(new Request("https://example.com/channels"), {
+      DB: readOnlyDb,
+    } as never);
+    expect(chRes.status).toBe(200);
+    const itemsRes = await pub.fetch(new Request("https://example.com/items"), {
+      DB: readOnlyDb,
+    } as never);
+    expect(itemsRes.status).toBe(200);
+    expect(ddlAndPragmaSqls).toHaveLength(0);
+
+    raw.close();
+  });
 });

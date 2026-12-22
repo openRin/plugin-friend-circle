@@ -8,7 +8,7 @@ import {
   MAX_PUBLIC_PAGE_SIZE,
   PUBLIC_PAGE_SIZE,
 } from "../lib/types.ts";
-import { ensureFriendCircleTables } from "../migrations.ts";
+import { withFriendCircleSchema } from "../migrations.ts";
 import {
   getChannelBySlug,
   listEnabledPublicChannels,
@@ -52,8 +52,7 @@ export function createFriendCirclePublicRoutes(getDb: () => RinD1Database) {
 
   app.get("/channels", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureFriendCircleTables(db);
-    const channels = await listEnabledPublicChannels(db);
+    const channels = await withFriendCircleSchema(db, () => listEnabledPublicChannels(db));
     applyPublicCors(c);
     c.header("Cache-Control", "public, max-age=60, s-maxage=120");
     return c.json({
@@ -73,9 +72,8 @@ export function createFriendCirclePublicRoutes(getDb: () => RinD1Database) {
 
   app.get("/channels/:slug/items", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureFriendCircleTables(db);
     const slug = (c.req.param("slug") ?? "").trim().toLowerCase();
-    const channel = await getChannelBySlug(db, slug);
+    const channel = await withFriendCircleSchema(db, () => getChannelBySlug(db, slug));
     applyPublicCors(c);
     if (!channel || !channel.enabled) {
       return c.json({ error: "Channel not found" }, 404);
@@ -111,11 +109,10 @@ export function createFriendCirclePublicRoutes(getDb: () => RinD1Database) {
 
   app.get("/items", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureFriendCircleTables(db);
     const channelSlug = (c.req.query("channel") ?? "").trim().toLowerCase();
-    const channel = channelSlug
-      ? await getChannelBySlug(db, channelSlug)
-      : await getChannelBySlug(db, DEFAULT_CHANNEL_SLUG);
+    const channel = await withFriendCircleSchema(db, () =>
+      channelSlug ? getChannelBySlug(db, channelSlug) : getChannelBySlug(db, DEFAULT_CHANNEL_SLUG),
+    );
 
     applyPublicCors(c);
     if (channelSlug && (!channel || !channel.enabled)) {
@@ -145,12 +142,15 @@ export function createFriendCirclePublicRoutes(getDb: () => RinD1Database) {
 
   app.get("/random", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureFriendCircleTables(db);
     const channelSlug = (c.req.query("channel") ?? "").trim().toLowerCase();
-    const channel = channelSlug ? await getChannelBySlug(db, channelSlug) : null;
+    const channel = channelSlug
+      ? await withFriendCircleSchema(db, () => getChannelBySlug(db, channelSlug))
+      : null;
     const channelId = channel?.id ?? DEFAULT_CHANNEL_ID;
     const fallbackRoute = channel?.routePath ?? DEFAULT_CHANNEL_ROUTE_PATH;
-    const target = (await pickRandomItemUrl(db, undefined, channelId)) ?? fallbackRoute;
+    const target =
+      (await withFriendCircleSchema(db, () => pickRandomItemUrl(db, undefined, channelId))) ??
+      fallbackRoute;
     return new Response("", {
       status: 302,
       headers: {

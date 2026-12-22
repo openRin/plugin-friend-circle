@@ -9,7 +9,7 @@ import {
   type UpdateChannelInput,
   UpdateChannelSchema,
 } from "../lib/types.ts";
-import { ensureFriendCircleTables } from "../migrations.ts";
+import { ensureFriendCircleTables, withFriendCircleSchema } from "../migrations.ts";
 import { createChannel, deleteChannel, listChannels, updateChannel } from "./repository.ts";
 
 function parseId(raw: string | undefined): number {
@@ -31,8 +31,7 @@ export function registerChannelAdminRoutes(
 ): void {
   app.get("/channels", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureFriendCircleTables(db);
-    const items = await listChannels(db);
+    const items = await withFriendCircleSchema(db, () => listChannels(db));
     return c.json({ items });
   });
 

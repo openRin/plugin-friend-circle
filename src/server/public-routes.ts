@@ -73,21 +73,26 @@ export function createFriendCirclePublicRoutes(getDb: () => RinD1Database) {
   app.get("/channels/:slug/items", async (c) => {
     const db = c.get("rawDb") ?? getDb();
     const slug = (c.req.param("slug") ?? "").trim().toLowerCase();
-    const channel = await withFriendCircleSchema(db, () => getChannelBySlug(db, slug));
-    applyPublicCors(c);
-    if (!channel || !channel.enabled) {
-      return c.json({ error: "Channel not found" }, 404);
-    }
-
     const page = parsePositiveInt(c.req.query("page"), 1);
     const requestedSize = parsePositiveInt(c.req.query("pageSize"), PUBLIC_PAGE_SIZE);
     const pageSize = Math.min(MAX_PUBLIC_PAGE_SIZE, requestedSize);
     const sourceId = parseOptionalSourceId(c.req.query("sourceId") ?? c.req.query("source"));
 
-    const [feed, sources] = await Promise.all([
-      listPublicChannelItems(db, channel.id, { page, pageSize, sourceId }),
-      listEnabledSourcesForFilter(db, channel.id),
-    ]);
+    const loaded = await withFriendCircleSchema(db, async () => {
+      const channel = await getChannelBySlug(db, slug);
+      if (!channel?.enabled) return null;
+      const [feed, sources] = await Promise.all([
+        listPublicChannelItems(db, channel.id, { page, pageSize, sourceId }),
+        listEnabledSourcesForFilter(db, channel.id),
+      ]);
+      return { channel, feed, sources };
+    });
+
+    applyPublicCors(c);
+    if (!loaded) {
+      return c.json({ error: "Channel not found" }, 404);
+    }
+    const { channel, feed, sources } = loaded;
 
     c.header("Cache-Control", "public, max-age=60, s-maxage=120");
     return c.json({
@@ -110,25 +115,31 @@ export function createFriendCirclePublicRoutes(getDb: () => RinD1Database) {
   app.get("/items", async (c) => {
     const db = c.get("rawDb") ?? getDb();
     const channelSlug = (c.req.query("channel") ?? "").trim().toLowerCase();
-    const channel = await withFriendCircleSchema(db, () =>
-      channelSlug ? getChannelBySlug(db, channelSlug) : getChannelBySlug(db, DEFAULT_CHANNEL_SLUG),
-    );
-
-    applyPublicCors(c);
-    if (channelSlug && (!channel || !channel.enabled)) {
-      return c.json({ error: "Channel not found" }, 404);
-    }
-
-    const channelId = channel?.id ?? DEFAULT_CHANNEL_ID;
     const page = parsePositiveInt(c.req.query("page"), 1);
     const requestedSize = parsePositiveInt(c.req.query("pageSize"), PUBLIC_PAGE_SIZE);
     const pageSize = Math.min(MAX_PUBLIC_PAGE_SIZE, requestedSize);
     const sourceId = parseOptionalSourceId(c.req.query("sourceId") ?? c.req.query("source"));
 
-    const [feed, sources] = await Promise.all([
-      listPublicChannelItems(db, channelId, { page, pageSize, sourceId }),
-      listEnabledSourcesForFilter(db, channelId),
-    ]);
+    const loaded = await withFriendCircleSchema(db, async () => {
+      const channel = channelSlug
+        ? await getChannelBySlug(db, channelSlug)
+        : await getChannelBySlug(db, DEFAULT_CHANNEL_SLUG);
+      if (channelSlug && !channel?.enabled) {
+        return null;
+      }
+      const channelId = channel?.id ?? DEFAULT_CHANNEL_ID;
+      const [feed, sources] = await Promise.all([
+        listPublicChannelItems(db, channelId, { page, pageSize, sourceId }),
+        listEnabledSourcesForFilter(db, channelId),
+      ]);
+      return { feed, sources };
+    });
+
+    applyPublicCors(c);
+    if (!loaded) {
+      return c.json({ error: "Channel not found" }, 404);
+    }
+    const { feed, sources } = loaded;
 
     c.header("Cache-Control", "public, max-age=60, s-maxage=120");
     return c.json({
@@ -143,14 +154,12 @@ export function createFriendCirclePublicRoutes(getDb: () => RinD1Database) {
   app.get("/random", async (c) => {
     const db = c.get("rawDb") ?? getDb();
     const channelSlug = (c.req.query("channel") ?? "").trim().toLowerCase();
-    const channel = channelSlug
-      ? await withFriendCircleSchema(db, () => getChannelBySlug(db, channelSlug))
-      : null;
-    const channelId = channel?.id ?? DEFAULT_CHANNEL_ID;
-    const fallbackRoute = channel?.routePath ?? DEFAULT_CHANNEL_ROUTE_PATH;
-    const target =
-      (await withFriendCircleSchema(db, () => pickRandomItemUrl(db, undefined, channelId))) ??
-      fallbackRoute;
+    const target = await withFriendCircleSchema(db, async () => {
+      const channel = channelSlug ? await getChannelBySlug(db, channelSlug) : null;
+      const channelId = channel?.id ?? DEFAULT_CHANNEL_ID;
+      const fallbackRoute = channel?.routePath ?? DEFAULT_CHANNEL_ROUTE_PATH;
+      return (await pickRandomItemUrl(db, undefined, channelId)) ?? fallbackRoute;
+    });
     return new Response("", {
       status: 302,
       headers: {

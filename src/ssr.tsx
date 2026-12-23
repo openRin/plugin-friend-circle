@@ -47,15 +47,22 @@ export type MirrorableSsrPageDefinition<TData> = SsrPageDefinition<TData> & {
 };
 
 export async function buildCircleMirrorPaths(ctx: MirrorPathsContext): Promise<string[]> {
-  const channels = await withFriendCircleSchema(ctx.db, () => listEnabledPublicChannels(ctx.db));
+  const channelCounts = await withFriendCircleSchema(ctx.db, async () => {
+    const channels = await listEnabledPublicChannels(ctx.db);
+    return Promise.all(
+      channels.map(async (ch) => ({
+        routePath: ch.routePath,
+        total: await countEnabledPublicItems(ctx.db, ch.id),
+      })),
+    );
+  });
   const paths = new Set<string>();
   const defaultLocale = ctx.defaultLocale ?? "zh-CN";
 
-  for (const ch of channels) {
-    const total = await countEnabledPublicItems(ctx.db, ch.id);
+  for (const ch of channelCounts) {
     const totalPages = Math.min(
       MAX_MIRROR_PAGES,
-      Math.max(1, Math.ceil(total / Math.max(1, PUBLIC_PAGE_SIZE))),
+      Math.max(1, Math.ceil(ch.total / Math.max(1, PUBLIC_PAGE_SIZE))),
     );
     for (const p of buildMirrorPathsForChannelLocales(
       ch.routePath,
@@ -124,21 +131,22 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
         async load({ db, preloadedSite, site }, params) {
           const routePath = params.routePath || DEFAULT_CHANNEL_ROUTE_PATH;
           if (!isRouteAllowedByHint(routePath, preloadedSite, site)) return null;
-          const channel = await withFriendCircleSchema(db, () =>
-            getChannelByRoutePath(db, routePath),
-          );
-          if (!channel || !channel.enabled) return null;
-          const target = (await pickRandomItemUrl(db, undefined, channel.id)) ?? channel.routePath;
-          return {
-            data: null,
-            rawResponse: {
-              body: "",
-              contentType: "text/plain; charset=utf-8",
-              status: 302,
-              cacheControl: "no-store",
-              headers: { Location: target },
-            },
-          };
+          return withFriendCircleSchema(db, async () => {
+            const channel = await getChannelByRoutePath(db, routePath);
+            if (!channel?.enabled) return null;
+            const target =
+              (await pickRandomItemUrl(db, undefined, channel.id)) ?? channel.routePath;
+            return {
+              data: null,
+              rawResponse: {
+                body: "",
+                contentType: "text/plain; charset=utf-8",
+                status: 302,
+                cacheControl: "no-store",
+                headers: { Location: target },
+              },
+            };
+          });
         },
         render() {
           return null;
@@ -156,11 +164,6 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
         // Zero-D1-query fast rejection when routeMap is present in site hint.
         if (!isRouteAllowedByHint(routePath, preloadedSite, site)) return null;
 
-        const channel = await withFriendCircleSchema(db, () =>
-          getChannelByRoutePath(db, routePath),
-        );
-        if (!channel || !channel.enabled) return null;
-
         const page = resolveRequestedPage(url, params);
         const rawSource = url.searchParams.get("source");
         const parsedSource = rawSource ? Number(rawSource) : null;
@@ -169,10 +172,17 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
             ? parsedSource
             : null;
 
-        const [feed, sources] = await Promise.all([
-          listPublicChannelItems(db, channel.id, { page, pageSize: PUBLIC_PAGE_SIZE, sourceId }),
-          listEnabledSourcesForFilter(db, channel.id),
-        ]);
+        const loaded = await withFriendCircleSchema(db, async () => {
+          const channel = await getChannelByRoutePath(db, routePath);
+          if (!channel?.enabled) return null;
+          const [feed, sources] = await Promise.all([
+            listPublicChannelItems(db, channel.id, { page, pageSize: PUBLIC_PAGE_SIZE, sourceId }),
+            listEnabledSourcesForFilter(db, channel.id),
+          ]);
+          return { channel, feed, sources };
+        });
+        if (!loaded) return null;
+        const { channel, feed, sources } = loaded;
 
         const customTemplate = channel.cardTemplate.trim();
         let customCardHtmlMap: Record<number, string> | undefined;

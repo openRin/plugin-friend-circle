@@ -5,7 +5,7 @@ import {
   type FriendCircleItemStatus,
   PUBLIC_PAGE_SIZE,
 } from "../lib/types.ts";
-import { ensureFriendCircleTables } from "../migrations.ts";
+import { ensureFriendCircleTables, withFriendCircleSchema } from "../migrations.ts";
 import { getChannelBySlug, listPublicChannelItems, updateItemStatuses } from "./repository.ts";
 
 function isValidItemStatus(raw: unknown): raw is FriendCircleItemStatus {
@@ -49,34 +49,39 @@ export const FRIEND_CIRCLE_MCP_TOOLS: readonly McpToolDefinition[] = [
       if (!db) {
         return { data: { error: "Database unavailable" }, isError: true };
       }
-      await ensureFriendCircleTables(db);
-      let channelId = DEFAULT_CHANNEL_ID;
-      if (typeof args.channelSlug === "string" && args.channelSlug.trim()) {
-        const ch = await getChannelBySlug(db, args.channelSlug);
-        if (!ch || !ch.enabled) {
-          return { data: { error: "Channel not found" }, isError: true };
-        }
-        channelId = ch.id;
-      } else if (args.channelId !== undefined) {
-        const parsed = Number(args.channelId);
-        if (Number.isInteger(parsed) && parsed > 0) channelId = parsed;
-      }
-
       const rawPage = Number(args.page ?? 1);
       const rawPageSize = Number(args.pageSize ?? PUBLIC_PAGE_SIZE);
       const rawSourceId = args.sourceId !== undefined ? Number(args.sourceId) : null;
-      const result = await listPublicChannelItems(db, channelId, {
-        page: Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1,
-        pageSize:
-          Number.isFinite(rawPageSize) && rawPageSize > 0
-            ? Math.min(50, Math.floor(rawPageSize))
-            : PUBLIC_PAGE_SIZE,
-        sourceId:
-          rawSourceId !== null && Number.isInteger(rawSourceId) && rawSourceId > 0
-            ? rawSourceId
-            : null,
+      const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
+      const pageSize =
+        Number.isFinite(rawPageSize) && rawPageSize > 0
+          ? Math.min(50, Math.floor(rawPageSize))
+          : PUBLIC_PAGE_SIZE;
+      const sourceId =
+        rawSourceId !== null && Number.isInteger(rawSourceId) && rawSourceId > 0
+          ? rawSourceId
+          : null;
+
+      return withFriendCircleSchema(db, async () => {
+        let channelId = DEFAULT_CHANNEL_ID;
+        if (typeof args.channelSlug === "string" && args.channelSlug.trim()) {
+          const ch = await getChannelBySlug(db, args.channelSlug);
+          if (!ch?.enabled) {
+            return { data: { error: "Channel not found" }, isError: true };
+          }
+          channelId = ch.id;
+        } else if (args.channelId !== undefined) {
+          const parsed = Number(args.channelId);
+          if (Number.isInteger(parsed) && parsed > 0) channelId = parsed;
+        }
+
+        const result = await listPublicChannelItems(db, channelId, {
+          page,
+          pageSize,
+          sourceId,
+        });
+        return { data: result };
       });
-      return { data: result };
     },
   },
   {

@@ -5,16 +5,19 @@ import {
   FRIEND_CIRCLE_CRON_ID,
   FRIEND_CIRCLE_FETCH_TASK,
   FRIEND_CIRCLE_PLUGIN_ID,
+  MAX_CRON_SOURCES,
 } from "./lib/types.ts";
 import {
-  ensureFriendCircleTables,
   FRIEND_CIRCLE_MIGRATIONS,
   FRIEND_CIRCLE_OWNED_TABLES,
+  isD1ReadOnlyOrQuotaError,
+  withFriendCircleSchema,
 } from "./migrations.ts";
 import { FRIEND_CIRCLE_MCP_TOOLS } from "./server/mcp-tools.ts";
 import { createFriendCirclePublicRoutes } from "./server/public-routes.ts";
+import { listEnabledSourceIds } from "./server/repository.ts";
 import { createFriendCircleRoutes } from "./server/routes.ts";
-import { enqueueAllEnabledSources, syncSingleSource } from "./server/sync.ts";
+import { enqueueSourceSync, syncSingleSource } from "./server/sync.ts";
 
 registerFriendCircleServerErrors();
 
@@ -64,28 +67,46 @@ export const friendCircleServerPlugin = defineServerPlugin({
           FRIEND_CIRCLE_FETCH_TASK,
           async (data, qCtx) => {
             const job = qCtx.job;
-            if (job && (await job.isCancelled())) {
-              return;
-            }
-            const sourceId = Number(data.sourceId);
-            if (!Number.isInteger(sourceId) || sourceId <= 0) {
-              if (job) await job.advance("skipped");
-              return;
-            }
-            await ensureFriendCircleTables(qCtx.db);
-            const result = await syncSingleSource(qCtx.db, sourceId);
-            if (job) {
-              if (result.ok) {
-                await job.advance("completed", { cacheScope: FRIEND_CIRCLE_CACHE_SCOPE });
-              } else {
-                const itemLabel = result.sourceName
-                  ? `${result.sourceName}${result.feedUrl ? ` (${result.feedUrl})` : ""}`
-                  : `#${sourceId}`;
-                await job.advance("failed", {
-                  error: result.error || "Feed sync failed",
-                  item: itemLabel,
-                });
+            try {
+              if (job && (await job.isCancelled())) {
+                return;
               }
+              const sourceId = Number(data.sourceId);
+              if (!Number.isInteger(sourceId) || sourceId <= 0) {
+                if (job) await job.advance("skipped");
+                return;
+              }
+              const result = await withFriendCircleSchema(qCtx.db, () =>
+                syncSingleSource(qCtx.db, sourceId),
+              );
+              if (result.quotaSkipped) {
+                console.warn(
+                  `[friend-circle] Skipping source #${sourceId} sync due to D1 write quota / read-only: ${result.error ?? "quota exceeded"}`,
+                );
+                return;
+              }
+              if (job) {
+                if (result.ok) {
+                  await job.advance("completed", { cacheScope: FRIEND_CIRCLE_CACHE_SCOPE });
+                } else {
+                  const itemLabel = result.sourceName
+                    ? `${result.sourceName}${result.feedUrl ? ` (${result.feedUrl})` : ""}`
+                    : `#${sourceId}`;
+                  await job.advance("failed", {
+                    error: result.error || "Feed sync failed",
+                    item: itemLabel,
+                  });
+                }
+              }
+            } catch (err) {
+              if (isD1ReadOnlyOrQuotaError(err)) {
+                console.warn(
+                  "[friend-circle] Acknowledging fetch task without retry due to D1 write quota / read-only:",
+                  err,
+                );
+                return;
+              }
+              throw err;
             }
           },
           {
@@ -120,8 +141,24 @@ export const friendCircleServerPlugin = defineServerPlugin({
       onDispose(
         cron.register(FRIEND_CIRCLE_CRON_ID, async (cronCtx) => {
           if (!queueService) return;
-          await ensureFriendCircleTables(cronCtx.db);
-          await enqueueAllEnabledSources(cronCtx.db, queueService, cronCtx.env, cronCtx.execCtx);
+          try {
+            const ids = await withFriendCircleSchema(cronCtx.db, () =>
+              listEnabledSourceIds(cronCtx.db, MAX_CRON_SOURCES),
+            );
+            if (ids.length === 0) return;
+            await enqueueSourceSync(queueService, cronCtx.env, cronCtx.execCtx, ids, {
+              dedupeKey: "friend-circle:sync",
+            });
+          } catch (err) {
+            if (isD1ReadOnlyOrQuotaError(err)) {
+              console.warn(
+                "[friend-circle] Skipping scheduled sync due to D1 write quota / read-only:",
+                err,
+              );
+              return;
+            }
+            throw err;
+          }
         }),
       );
     };

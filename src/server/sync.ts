@@ -10,6 +10,7 @@ import {
   MAX_ITEMS_PER_SOURCE,
 } from "../lib/types.ts";
 import { sanitizeHttpUrl, validateExternalFeedUrl } from "../lib/url-guard.ts";
+import { isD1ReadOnlyOrQuotaError, isMissingFriendCircleSchemaError } from "../migrations.ts";
 import {
   createSource,
   getSourceById,
@@ -32,6 +33,7 @@ export async function syncSingleSource(
   error?: string;
   sourceName?: string;
   feedUrl?: string;
+  quotaSkipped?: boolean;
 }> {
   const source = await getSourceById(db, sourceId);
   if (!source) {
@@ -53,14 +55,26 @@ export async function syncSingleSource(
     );
     return { ok: true, itemCount, sourceName: source.name, feedUrl: source.feedUrl };
   } catch (err) {
+    if (isMissingFriendCircleSchemaError(err)) throw err;
     const message = err instanceof Error ? err.message : String(err);
-    await persistSourceSyncError(db, sourceId, message, nowIso);
+    let quotaSkipped = isD1ReadOnlyOrQuotaError(err);
+    let finalError = message;
+    if (!quotaSkipped) {
+      try {
+        await persistSourceSyncError(db, sourceId, message, nowIso);
+      } catch (persistErr) {
+        if (!isD1ReadOnlyOrQuotaError(persistErr)) throw persistErr;
+        quotaSkipped = true;
+        finalError = persistErr instanceof Error ? persistErr.message : String(persistErr);
+      }
+    }
     return {
       ok: false,
       itemCount: source.itemCount,
-      error: message,
+      error: finalError,
       sourceName: source.name,
       feedUrl: source.feedUrl,
+      ...(quotaSkipped ? { quotaSkipped: true } : {}),
     };
   }
 }

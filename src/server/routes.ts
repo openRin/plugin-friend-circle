@@ -30,6 +30,7 @@ import {
   updateSource,
 } from "./repository.ts";
 import { registerChannelAdminRoutes } from "./routes-channels.ts";
+import { registerSyncScheduleAdminRoutes } from "./routes-schedule.ts";
 import {
   enqueueAllEnabledSources,
   enqueueSourceSync,
@@ -80,6 +81,7 @@ export function createFriendCircleRoutes(
   app.use("*", requirePermission("site:manage"));
 
   registerChannelAdminRoutes(app, getDb);
+  registerSyncScheduleAdminRoutes(app, getDb);
 
   app.get("/sources", async (c) => {
     const db = c.get("rawDb") ?? getDb();

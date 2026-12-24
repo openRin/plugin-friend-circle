@@ -56,6 +56,16 @@ function parseItemStatusFilter(raw: string | undefined): FriendCircleItemStatus 
   return null;
 }
 
+function parseOptionalAvatarUrl(raw: string | undefined): string {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) return "";
+  const safe = validateExternalFeedUrl(trimmed);
+  if (!safe) {
+    throw new AppError("BAD_REQUEST", 400, "friendCircle.invalidUrl");
+  }
+  return safe;
+}
+
 function isUniqueConstraintError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return /UNIQUE constraint failed/i.test(msg);
@@ -99,7 +109,7 @@ export function createFriendCircleRoutes(
         const ch = await getChannelById(db, input.channelId);
         if (!ch) throw new AppError("NOT_FOUND", 404, "friendCircle.channelNotFound");
       }
-      const avatarUrl = input.avatarUrl ? (validateExternalFeedUrl(input.avatarUrl) ?? "") : "";
+      const avatarUrl = parseOptionalAvatarUrl(input.avatarUrl);
       let created: Awaited<ReturnType<typeof createSource>>;
       try {
         created = await createSource(db, {
@@ -162,9 +172,7 @@ export function createFriendCircleRoutes(
       patch.feedUrl = safe;
     }
     if (input.avatarUrl !== undefined) {
-      patch.avatarUrl = input.avatarUrl.trim()
-        ? (validateExternalFeedUrl(input.avatarUrl) ?? "")
-        : "";
+      patch.avatarUrl = parseOptionalAvatarUrl(input.avatarUrl);
     }
 
     let updated: Awaited<ReturnType<typeof updateSource>>;

@@ -1,7 +1,7 @@
 import { Download, Globe } from "lucide";
 import { PLATFORM_VECTOR_PATHS, type ProductPlatformOs } from "./lib/platform-icons.ts";
+import { sanitizeHttpUrl } from "./lib/sanitize-url.ts";
 import type { FriendCircleItemDTO } from "./lib/types.ts";
-import { sanitizeHttpUrl } from "./lib/url-guard.ts";
 
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,

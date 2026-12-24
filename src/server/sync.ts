@@ -79,28 +79,6 @@ export async function syncSingleSource(
   }
 }
 
-interface TaskCapableQueueService extends QueueService {
-  startJob?: (spec: {
-    type: string;
-    pluginId?: string;
-    title?: string;
-    permission?: string;
-    createdBy?: number | null;
-    dedupeKey?: string | null;
-    total?: number;
-    status?: "scheduled" | "queued" | "running";
-    cacheScope?: string | null;
-    supersedeActive?: boolean;
-  }) => Promise<{ id: string; generation: number } | null>;
-  cancelJob?: (jobId: string) => Promise<unknown>;
-  enqueueBatch(
-    env: Record<string, unknown>,
-    execCtx: unknown,
-    tasks: readonly { type: string; data: Record<string, unknown> }[],
-    options?: { jobId?: string; generation?: number; managed?: boolean },
-  ): Promise<"queue" | "async">;
-}
-
 export async function enqueueSourceSync(
   queue: QueueService,
   env: Record<string, unknown>,
@@ -116,10 +94,9 @@ export async function enqueueSourceSync(
     }));
   if (tasks.length === 0) return 0;
 
-  const taskQueue = queue as TaskCapableQueueService;
   const job =
-    typeof taskQueue.startJob === "function"
-      ? await taskQueue
+    typeof queue.startJob === "function"
+      ? await queue
           .startJob({
             type: FRIEND_CIRCLE_FETCH_TASK,
             pluginId: FRIEND_CIRCLE_PLUGIN_ID,
@@ -140,7 +117,7 @@ export async function enqueueSourceSync(
 
   try {
     if (job) {
-      await taskQueue.enqueueBatch(env, execCtx, tasks, {
+      await queue.enqueueBatch(env, execCtx, tasks, {
         jobId: job.id,
         generation: job.generation,
         managed: true,
@@ -149,8 +126,8 @@ export async function enqueueSourceSync(
       await queue.enqueueBatch(env, execCtx, tasks);
     }
   } catch (err) {
-    if (job && typeof taskQueue.cancelJob === "function") {
-      await taskQueue.cancelJob(job.id).catch(() => {});
+    if (job && typeof queue.cancelJob === "function") {
+      await queue.cancelJob(job.id).catch(() => {});
     }
     throw err;
   }

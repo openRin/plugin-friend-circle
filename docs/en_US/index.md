@@ -29,7 +29,7 @@ RIN_PLUGINS="openRin/plugin-friend-circle#main"
 
 2. Redeploy and open **Friend Circle** (`/admin/circle`) in the Admin console:
    - Select or create channels with **New Channel** to configure route path, layout preset, and optional custom card template.
-   - Manage feeds in the **Sources** tab (with per-source **Hold for review** and **Pin** toggles) or import approved links from `friends`.
+   - Manage feeds in the **Sources** tab (with per-source **Hold for review** and **Pin** toggles), import approved links from `friends`, or open **Schedule** to configure auto-sync (`interval`, `daily` fixed hour in site timezone, or `off` — gated on the global Worker Cron trigger).
    - Use the **Moderation** tab to approve, block, or restore items individually or in batch.
    - Click **Copy JSON API** to share the CORS-enabled public endpoint with external apps or widgets.
 
@@ -80,6 +80,7 @@ RIN_PLUGINS="openRin/plugin-friend-circle#main"
 
 - Channels: `GET /channels`, `POST /channels`, `PATCH/PUT /channels/:id`, `DELETE /channels/:id` (cannot delete the last remaining channel).
 - Sources: `GET /sources`, `POST /sources`, `PATCH/PUT /sources/:id`, `DELETE /sources/:id`, `POST /sources/:id/sync`, `POST /sync-all`, `POST /import-from-friends`.
+- Sync schedule: `GET /sync-schedule`, `PATCH/PUT /sync-schedule` (persists `interval` / `daily` / `off` under private setting `friend_circle.sync_schedule`).
 - Moderation: `GET /items`, `PATCH /items/:id/status`, `POST /items/batch-status`.
 
 ### MCP Tools

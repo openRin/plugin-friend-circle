@@ -9,6 +9,22 @@ export const FRIEND_CIRCLE_FETCH_TASK = "friend-circle:fetch-feed";
 export const FRIEND_CIRCLE_CRON_ID = "friend-circle:scheduled-sync";
 export const FRIEND_CIRCLE_ROUTES_SETTING_KEY = "friend_circle.routes";
 export const FRIEND_CIRCLE_SHOWCASE_SETTING_KEY = "friend_circle.showcase_channels";
+export const FRIEND_CIRCLE_SYNC_SCHEDULE_SETTING_KEY = "friend_circle.sync_schedule";
+
+export const FRIEND_CIRCLE_SYNC_INTERVAL_OPTIONS = [1, 2, 4, 6, 12, 24] as const;
+export type FriendCircleSyncMode = "off" | "interval" | "daily";
+export type FriendCircleSyncIntervalHours = (typeof FRIEND_CIRCLE_SYNC_INTERVAL_OPTIONS)[number];
+
+export interface FriendCircleSyncScheduleConfig {
+  mode: FriendCircleSyncMode;
+  intervalHours: FriendCircleSyncIntervalHours;
+  dailyHour: number;
+}
+
+export interface FriendCircleSyncScheduleDTO extends FriendCircleSyncScheduleConfig {
+  timezone: string;
+  lastScheduledSyncAt: string | null;
+}
 
 export const DEFAULT_CHANNEL_ID = 1;
 export const DEFAULT_CHANNEL_SLUG = "circle";
@@ -200,9 +216,26 @@ export const BatchUpdateItemStatusSchema = v.object({
   status: ItemStatusSchema,
 });
 
+export const SyncScheduleModeSchema = v.picklist(["off", "interval", "daily"]);
+export const SyncScheduleIntervalSchema = v.union([
+  v.literal(1),
+  v.literal(2),
+  v.literal(4),
+  v.literal(6),
+  v.literal(12),
+  v.literal(24),
+]);
+
+export const UpdateSyncScheduleSchema = v.object({
+  mode: SyncScheduleModeSchema,
+  intervalHours: v.optional(SyncScheduleIntervalSchema),
+  dailyHour: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(23))),
+});
+
 export type CreateChannelInput = InferOutput<typeof CreateChannelSchema>;
 export type UpdateChannelInput = InferOutput<typeof UpdateChannelSchema>;
 export type CreateSourceInput = InferOutput<typeof CreateSourceSchema>;
 export type UpdateSourceInput = InferOutput<typeof UpdateSourceSchema>;
 export type UpdateItemStatusInput = InferOutput<typeof UpdateItemStatusSchema>;
 export type BatchUpdateItemStatusInput = InferOutput<typeof BatchUpdateItemStatusSchema>;
+export type UpdateSyncScheduleInput = InferOutput<typeof UpdateSyncScheduleSchema>;

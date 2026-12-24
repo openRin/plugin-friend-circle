@@ -20,6 +20,11 @@ export {
   updateItemStatuses,
 } from "./repository-items.ts";
 export {
+  readSyncSchedule,
+  recordLastScheduledSyncAt,
+  saveSyncSchedule,
+} from "./repository-schedule.ts";
+export {
   createSource,
   deleteSource,
   getSourceById,

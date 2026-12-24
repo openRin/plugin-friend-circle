@@ -29,7 +29,7 @@ RIN_PLUGINS="openRin/plugin-friend-circle#main"
 
 2. 重新部署后进入管理后台 **友链朋友圈**（`/admin/circle`）：
    - 在顶部选择或点击 **新建频道** 配置公开路径、布局 preset 与可选自定义卡片模板；
-   - 在 **订阅源** 标签页添加 RSS/Atom/JSON Feed 或从友链导入，可按源设置 **先审后发** 与 **置顶**；
+   - 在 **订阅源** 标签页添加 RSS/Atom/JSON Feed 或从友链导入，可按源设置 **先审后发** 与 **置顶**，并通过 **同步策略** 弹窗配置自动同步模式（按间隔 / 每天固定整点 / 关闭，复用站点时区并基于全局 Worker Cron 门控执行）；
    - 在 **内容审核与屏蔽** 标签页批量或单条通过、屏蔽与恢复条目；
    - 点击 **复制 JSON 接口** 可将公开 CORS JSON API 提供给外部应用或小组件消费。
 
@@ -80,6 +80,7 @@ RIN_PLUGINS="openRin/plugin-friend-circle#main"
 
 - 频道：`GET /channels`、`POST /channels`、`PATCH/PUT /channels/:id`、`DELETE /channels/:id`（不允许删除最后一个频道）。
 - 订阅源：`GET /sources`、`POST /sources`、`PATCH/PUT /sources/:id`、`DELETE /sources/:id`、`POST /sources/:id/sync`、`POST /sync-all`、`POST /import-from-friends`。
+- 同步策略：`GET /sync-schedule`、`PATCH/PUT /sync-schedule`（配置 `interval` / `daily` / `off`，写入私有键 `friend_circle.sync_schedule`）。
 - 内容审核：`GET /items`、`PATCH /items/:id/status`、`POST /items/batch-status`。
 
 ### MCP 工具

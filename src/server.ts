@@ -1,5 +1,6 @@
 import { defineServerPlugin, type QueueService } from "@openrin/plugin-kernel/server";
 import { registerFriendCircleServerErrors } from "./i18n/errors.ts";
+import { shouldRunScheduledSync } from "./lib/sync-schedule.ts";
 import {
   FRIEND_CIRCLE_CACHE_SCOPE,
   FRIEND_CIRCLE_CRON_ID,
@@ -15,7 +16,11 @@ import {
 } from "./migrations.ts";
 import { FRIEND_CIRCLE_MCP_TOOLS } from "./server/mcp-tools.ts";
 import { createFriendCirclePublicRoutes } from "./server/public-routes.ts";
-import { listEnabledSourceIds } from "./server/repository.ts";
+import {
+  listEnabledSourceIds,
+  readSyncSchedule,
+  recordLastScheduledSyncAt,
+} from "./server/repository.ts";
 import { createFriendCircleRoutes } from "./server/routes.ts";
 import { enqueueSourceSync, syncSingleSource } from "./server/sync.ts";
 
@@ -146,9 +151,18 @@ export const friendCircleServerPlugin = defineServerPlugin({
               listEnabledSourceIds(cronCtx.db, MAX_CRON_SOURCES),
             );
             if (ids.length === 0) return;
+            const schedule = await readSyncSchedule(cronCtx.db);
+            const rawScheduledTime = (cronCtx.controller as { scheduledTime?: unknown } | undefined)
+              ?.scheduledTime;
+            const nowMs =
+              typeof rawScheduledTime === "number" && Number.isFinite(rawScheduledTime)
+                ? rawScheduledTime
+                : Date.now();
+            if (!shouldRunScheduledSync(schedule, nowMs)) return;
             await enqueueSourceSync(queueService, cronCtx.env, cronCtx.execCtx, ids, {
               dedupeKey: "friend-circle:sync",
             });
+            await recordLastScheduledSyncAt(cronCtx.db, schedule, new Date(nowMs).toISOString());
           } catch (err) {
             if (isD1ReadOnlyOrQuotaError(err)) {
               console.warn(

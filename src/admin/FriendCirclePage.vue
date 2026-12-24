@@ -10,14 +10,16 @@ import {
   RinSegmented,
   RinSelect,
 } from "@openrin/ui";
-import { Copy, Download, Plus, RefreshCw, Settings2 } from "lucide-vue-next";
+import { Clock, Copy, Download, Plus, RefreshCw, Settings2 } from "lucide-vue-next";
 import { computed, defineAsyncComponent } from "vue";
 import SourceRow from "./SourceRow.vue";
 import { useFriendCircleAdmin } from "./use-friend-circle.ts";
+import { useSyncSchedule } from "./use-sync-schedule.ts";
 
 const SourceEditorDialog = defineAsyncComponent(() => import("./SourceEditorDialog.vue"));
 const ChannelEditorDialog = defineAsyncComponent(() => import("./ChannelEditorDialog.vue"));
 const ModerationItemsTab = defineAsyncComponent(() => import("./ModerationItemsTab.vue"));
+const SyncScheduleDialog = defineAsyncComponent(() => import("./SyncScheduleDialog.vue"));
 
 const {
   t,
@@ -58,6 +60,15 @@ const {
   syncAll,
   importFriends,
 } = useFriendCircleAdmin();
+
+const {
+  scheduleDialogOpen,
+  scheduleLoading,
+  scheduleSaving,
+  schedule,
+  openScheduleDialog,
+  saveSchedule,
+} = useSyncSchedule();
 
 const channelOptions = computed(() =>
   channels.value.map((ch) => ({
@@ -133,6 +144,10 @@ useTopbarPublicLink(() => ({
             <Download :size="14" />
             <span>{{ importing ? t("friendCircle.importing") : t("friendCircle.importFromFriends") }}</span>
           </RinButton>
+          <RinButton variant="secondary" size="sm" @click="openScheduleDialog">
+            <Clock :size="14" />
+            <span>{{ t("friendCircle.syncSchedule") }}</span>
+          </RinButton>
           <RinButton variant="secondary" size="sm" :disabled="syncingAll || loading || total === 0" @click="syncAll">
             <RefreshCw :size="14" />
             <span>{{ syncingAll ? t("friendCircle.syncing") : t("friendCircle.syncAll") }}</span>
@@ -206,6 +221,15 @@ useTopbarPublicLink(() => ({
       :can-delete="channels.length > 1"
       @submit="saveChannel"
       @delete="removeChannel"
+    />
+
+    <SyncScheduleDialog
+      v-if="scheduleDialogOpen"
+      v-model:open="scheduleDialogOpen"
+      :schedule="schedule"
+      :loading="scheduleLoading"
+      :saving="scheduleSaving"
+      @submit="saveSchedule"
     />
   </RinColumn>
 </template>

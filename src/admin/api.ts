@@ -6,6 +6,9 @@ import type {
   FriendCircleItemStatus,
   FriendCircleModerationMode,
   FriendCircleSourceDTO,
+  FriendCircleSyncIntervalHours,
+  FriendCircleSyncMode,
+  FriendCircleSyncScheduleDTO,
   PaginatedResult,
 } from "../lib/types.ts";
 
@@ -53,6 +56,12 @@ export interface ImportFriendsResponse {
   imported: number;
   skipped: number;
   tableFound: boolean;
+}
+
+export interface SyncSchedulePayload {
+  mode: FriendCircleSyncMode;
+  intervalHours?: FriendCircleSyncIntervalHours;
+  dailyHour?: number;
 }
 
 export const friendCircleApi = {
@@ -155,5 +164,21 @@ export const friendCircleApi = {
     status: FriendCircleItemStatus,
   ): Promise<{ ok: boolean; updated: number; status: FriendCircleItemStatus }> {
     return mutateJson("POST", `${BASE}/items/batch-status`, { ids, status });
+  },
+
+  getSyncSchedule(): Promise<{ schedule: FriendCircleSyncScheduleDTO }> {
+    return apiRequest<{ schedule: FriendCircleSyncScheduleDTO }>(`${BASE}/sync-schedule`, {
+      method: "GET",
+    });
+  },
+
+  updateSyncSchedule(
+    input: SyncSchedulePayload,
+  ): Promise<{ schedule: FriendCircleSyncScheduleDTO }> {
+    return mutateJson<{ schedule: FriendCircleSyncScheduleDTO }>(
+      "PATCH",
+      `${BASE}/sync-schedule`,
+      input,
+    );
   },
 };

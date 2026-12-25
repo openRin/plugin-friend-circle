@@ -31,7 +31,7 @@ function normalizeItemStatus(raw: string | undefined): FriendCircleItemStatus {
 }
 
 function parseMetaJson(raw: string | undefined): OpenRinProductMeta | null {
-  if (!raw || !raw.trim()) return null;
+  if (!raw?.trim()) return null;
   try {
     const parsed = JSON.parse(raw) as unknown;
     return parsed && typeof parsed === "object" ? (parsed as OpenRinProductMeta) : null;

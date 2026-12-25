@@ -15,11 +15,13 @@ const props = defineProps<{
   schedule: FriendCircleSyncScheduleDTO;
   loading: boolean;
   saving: boolean;
+  loadError?: string | null;
 }>();
 
 const emit = defineEmits<{
   "update:open": [value: boolean];
   submit: [payload: SyncSchedulePayload];
+  retry: [];
 }>();
 
 const { t } = useAdminI18n();
@@ -28,10 +30,29 @@ const mode = ref<FriendCircleSyncMode>(props.schedule.mode);
 const intervalHours = ref(String(props.schedule.intervalHours));
 const dailyHour = ref(String(props.schedule.dailyHour));
 
+const controlsDisabled = computed(() => props.loading || props.saving || Boolean(props.loadError));
+
+const safeDailyHour = computed(() => {
+  const parsedHour = Number(dailyHour.value);
+  return Number.isInteger(parsedHour) && parsedHour >= 0 && parsedHour <= 23 ? parsedHour : 3;
+});
+
+const isDirty = computed(
+  () =>
+    mode.value !== props.schedule.mode ||
+    (mode.value === "interval" &&
+      parseIntervalHours(intervalHours.value) !== props.schedule.intervalHours) ||
+    (mode.value === "daily" && safeDailyHour.value !== props.schedule.dailyHour),
+);
+
 const modeOptions = computed(() => [
-  { value: "interval", label: t("friendCircle.syncModeInterval") },
-  { value: "daily", label: t("friendCircle.syncModeDaily") },
-  { value: "off", label: t("friendCircle.syncModeOff") },
+  {
+    value: "interval",
+    label: t("friendCircle.syncModeInterval"),
+    disabled: controlsDisabled.value,
+  },
+  { value: "daily", label: t("friendCircle.syncModeDaily"), disabled: controlsDisabled.value },
+  { value: "off", label: t("friendCircle.syncModeOff"), disabled: controlsDisabled.value },
 ]);
 
 const intervalOptions = computed(() =>
@@ -84,14 +105,11 @@ function parseIntervalHours(raw: string): FriendCircleSyncIntervalHours {
 }
 
 function handleSubmit(): void {
-  if (props.loading || props.saving) return;
-  const parsedHour = Number(dailyHour.value);
-  const safeHour =
-    Number.isInteger(parsedHour) && parsedHour >= 0 && parsedHour <= 23 ? parsedHour : 3;
+  if (controlsDisabled.value || !isDirty.value) return;
   emit("submit", {
     mode: mode.value,
     intervalHours: parseIntervalHours(intervalHours.value),
-    dailyHour: safeHour,
+    dailyHour: safeDailyHour.value,
   });
 }
 </script>
@@ -105,6 +123,23 @@ function handleSubmit(): void {
   >
     <form @submit.prevent="handleSubmit">
       <RinColumn :gap="4">
+        <div v-if="props.loadError" class="fc-schedule-error" role="alert">
+          <RinRow justify="between" align="center" :gap="3" wrap>
+            <span class="rin-text fc-schedule-error-text" data-size="sm">
+              {{ props.loadError }}
+            </span>
+            <RinButton
+              type="button"
+              variant="secondary"
+              size="sm"
+              :disabled="props.loading"
+              @click="emit('retry')"
+            >
+              {{ t("friendCircle.retry") }}
+            </RinButton>
+          </RinRow>
+        </div>
+
         <RinColumn :gap="2">
           <span class="rin-text" data-size="xs" data-weight="semibold">
             {{ t("friendCircle.syncModeLabel") }}
@@ -113,7 +148,8 @@ function handleSubmit(): void {
             :model-value="mode"
             :options="modeOptions"
             size="sm"
-            role="radiogroup"
+            role="group"
+            :aria-label="t('friendCircle.syncModeLabel')"
             @update:model-value="mode = $event as FriendCircleSyncMode"
           />
         </RinColumn>
@@ -123,7 +159,7 @@ function handleSubmit(): void {
           v-model="intervalHours"
           :options="intervalOptions"
           :label="t('friendCircle.syncIntervalLabel')"
-          :disabled="props.loading || props.saving"
+          :disabled="controlsDisabled"
         />
 
         <RinColumn v-else-if="mode === 'daily'" :gap="1">
@@ -131,7 +167,7 @@ function handleSubmit(): void {
             v-model="dailyHour"
             :options="hourOptions"
             :label="t('friendCircle.syncDailyHourLabel')"
-            :disabled="props.loading || props.saving"
+            :disabled="controlsDisabled"
           />
           <span class="rin-text" data-size="xs" data-tone="muted">
             {{ t("friendCircle.syncTimezoneHint", { tz: props.schedule.timezone }) }}
@@ -168,7 +204,7 @@ function handleSubmit(): void {
             variant="primary"
             size="sm"
             :loading="props.saving"
-            :disabled="props.loading || props.saving"
+            :disabled="controlsDisabled || !isDirty"
           >
             {{ t("friendCircle.save") }}
           </RinButton>
@@ -182,6 +218,19 @@ function handleSubmit(): void {
 .fc-schedule-off-hint {
   margin: 0;
   line-height: 1.5;
+}
+
+.fc-schedule-error {
+  padding: 0.75rem 0.875rem;
+  border: 1px solid color-mix(in srgb, var(--rin-danger) 30%, var(--rin-border));
+  border-radius: var(--rin-radius-md, 0.75rem);
+  background: color-mix(in srgb, var(--rin-danger) 8%, var(--rin-surface));
+}
+
+.fc-schedule-error-text {
+  color: color-mix(in srgb, var(--rin-danger) 80%, var(--rin-text));
+  min-width: 0;
+  flex: 1 1 12rem;
 }
 
 .fc-schedule-meta {

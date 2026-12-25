@@ -408,14 +408,68 @@ describe("D1 read-only / quota handling and full lazy read wrapping", () => {
     const { db: writeBlockedDb, writeOrPragmaSqls, allSqls } = wrapWriteBlockedD1(db);
     const { cronHandler, startJobCalls, enqueueBatchCalls } = registerServerPlugin(writeBlockedDb);
 
-    // Idle cron tick with 0 enabled sources runs 1 SELECT and 0 DDL/writes/jobs
+    // Idle cron tick with 0 enabled sources runs 2 SELECTs (schedule + enabled sources) and 0 DDL/writes/jobs
     await expect(
       cronHandler({ db: writeBlockedDb, env: {}, execCtx: undefined }),
     ).resolves.toBeUndefined();
     expect(writeOrPragmaSqls).toHaveLength(0);
-    expect(allSqls).toHaveLength(1);
+    expect(allSqls).toHaveLength(2);
     expect(startJobCalls).toHaveLength(0);
     expect(enqueueBatchCalls).toHaveLength(0);
+
+    // Cold DB with schedule mode=off or non-due interval runs only 1 site_settings SELECT and 0 DDL/source reads
+    const offCold = createSqliteD1();
+    offCold.raw.exec(`
+      CREATE TABLE IF NOT EXISTS site_settings (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        is_public INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      )
+    `);
+    offCold.raw
+      .query(
+        `INSERT INTO site_settings (key, value_json, is_public, updated_at)
+         VALUES (?, ?, 0, '2026-12-24T00:00:00.000Z')`,
+      )
+      .run(
+        "friend_circle.sync_schedule",
+        JSON.stringify({ mode: "off", intervalHours: 1, dailyHour: 3, lastScheduledSyncAt: null }),
+      );
+    const {
+      db: offColdDb,
+      writeOrPragmaSqls: offWrites,
+      allSqls: offSqls,
+    } = wrapWriteBlockedD1(offCold.db);
+    const { cronHandler: offCronHandler } = registerServerPlugin(offColdDb);
+    await expect(
+      offCronHandler({ db: offColdDb, env: {}, execCtx: undefined }),
+    ).resolves.toBeUndefined();
+    expect(offWrites).toHaveLength(0);
+    expect(offSqls).toHaveLength(1);
+    expect(offSqls[0]).toMatch(/FROM\s+site_settings/i);
+
+    offCold.raw.query("UPDATE site_settings SET value_json = ? WHERE key = ?").run(
+      JSON.stringify({
+        mode: "interval",
+        intervalHours: 6,
+        dailyHour: 3,
+        lastScheduledSyncAt: "2026-12-24T00:00:00.000Z",
+      }),
+      "friend_circle.sync_schedule",
+    );
+    const notDueBefore = offSqls.length;
+    await expect(
+      offCronHandler({
+        db: offColdDb,
+        env: {},
+        execCtx: undefined,
+        controller: { scheduledTime: Date.parse("2026-12-24T01:00:00.000Z") },
+      } as never),
+    ).resolves.toBeUndefined();
+    expect(offWrites).toHaveLength(0);
+    expect(offSqls.length - notDueBefore).toBe(1);
+    offCold.raw.close();
 
     // Enabled source exists, but enqueueBatch fails with D1 quota -> degrades gracefully
     await createSource(db, {

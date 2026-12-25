@@ -118,5 +118,7 @@ export const friendCircleAdmin = {
     syncGlobalCronHint:
       "实际执行节拍受站点全局 Worker Cron（默认每小时整点 0 * * * *）约束；修改或关闭 WORKER_CRONS 会同步影响触发时机。",
     scheduleSaved: "同步策略已保存",
+    scheduleLoadFailed: "加载同步策略失败",
+    retry: "重试",
   },
 } as const;

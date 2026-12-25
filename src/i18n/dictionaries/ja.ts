@@ -118,5 +118,7 @@ export const friendCircleAdmin = {
     syncGlobalCronHint:
       "実際の実行タイミングはグローバル Worker Cron（既定：毎時 0 * * * *）に依存します。WORKER_CRONS の変更や無効化は本機能の実行にも影響します。",
     scheduleSaved: "同期スケジュールを保存しました",
+    scheduleLoadFailed: "同期スケジュールの読み込みに失敗しました",
+    retry: "再試行",
   },
 } as const;

@@ -16,7 +16,12 @@ import {
   type FriendCircleSyncScheduleDTO,
 } from "../lib/types.ts";
 import { ensureFriendCircleTables } from "../migrations.ts";
-import { createSource, readSyncSchedule } from "../server/repository.ts";
+import {
+  createSource,
+  readSyncSchedule,
+  recordLastScheduledSyncAt,
+  saveSyncSchedule,
+} from "../server/repository.ts";
 import { createFriendCircleRoutes } from "../server/routes.ts";
 import { friendCircleServerPlugin } from "../server.ts";
 
@@ -568,6 +573,116 @@ describe("sync-schedule admin API and cron integration", () => {
       }),
     ).resolves.toBeUndefined();
     expect(quotaCalls).toHaveLength(1);
+    raw.close();
+  });
+
+  test("saveSyncSchedule skips redundant D1 writes, returns 503 on quota, preserves concurrent updates, and walks cause chain", async () => {
+    const { db, raw } = createSqliteD1();
+    await ensureFriendCircleTables(db);
+    setSiteSetting(raw, FRIEND_CIRCLE_SYNC_SCHEDULE_SETTING_KEY, {
+      mode: "interval",
+      intervalHours: 6,
+      dailyHour: 3,
+      lastScheduledSyncAt: "2026-12-24T00:00:00.000Z",
+    });
+
+    let writeCount = 0;
+    const countingDb = {
+      prepare(sql: string) {
+        const inner = db.prepare(sql);
+        if (!/^\s*INSERT\s+INTO\s+site_settings/i.test(sql)) return inner;
+        return {
+          bind(...args: unknown[]) {
+            const bound = inner.bind(...args);
+            return {
+              ...bound,
+              run: async () => {
+                writeCount += 1;
+                return bound.run();
+              },
+            };
+          },
+        };
+      },
+      batch: db.batch.bind(db),
+    } as unknown as RinD1Database;
+
+    // 1. No-op save skips write when persisted config matches
+    const same = await saveSyncSchedule(countingDb, {
+      mode: "interval",
+      intervalHours: 6,
+      dailyHour: 3,
+    });
+    expect(same.intervalHours).toBe(6);
+    expect(writeCount).toBe(0);
+
+    // Changed save writes once
+    const changed = await saveSyncSchedule(countingDb, {
+      mode: "daily",
+      intervalHours: 6,
+      dailyHour: 5,
+    });
+    expect(changed.mode).toBe("daily");
+    expect(writeCount).toBe(1);
+
+    // 2. recordLastScheduledSyncAt re-reads latest config so concurrent edits are preserved
+    const staleSnapshot: FriendCircleSyncScheduleDTO = {
+      mode: "interval",
+      intervalHours: 1,
+      dailyHour: 3,
+      timezone: "UTC",
+      lastScheduledSyncAt: null,
+    };
+    await recordLastScheduledSyncAt(db, staleSnapshot, "2026-12-24T05:00:00.000Z");
+    const afterRecord = await readSyncSchedule(db);
+    expect(afterRecord.mode).toBe("daily");
+    expect(afterRecord.dailyHour).toBe(5);
+    expect(afterRecord.lastScheduledSyncAt).toBe("2026-12-24T05:00:00.000Z");
+
+    // 3. PUT/PATCH return 503 + X-Rin-Degraded: d1-write-quota on D1 write quota error
+    const quotaDb = {
+      prepare(sql: string) {
+        const inner = db.prepare(sql);
+        if (!/^\s*INSERT\s+INTO\s+site_settings/i.test(sql)) return inner;
+        return {
+          bind: () => ({
+            run: async () => {
+              throw new Error("D1_ERROR: daily row write limit exceeded");
+            },
+          }),
+        };
+      },
+      batch: db.batch.bind(db),
+    } as unknown as RinD1Database;
+    const quotaApp = createAdminTestApp(quotaDb);
+    for (const method of ["PUT", "PATCH"] as const) {
+      const res = await quotaApp.fetch(
+        new Request("https://site.example/sync-schedule", {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "off" }),
+        }),
+      );
+      expect(res.status).toBe(503);
+      expect(res.headers.get("X-Rin-Degraded")).toBe("d1-write-quota");
+    }
+
+    // 4. Nested err.cause for missing site_settings degrades cleanly
+    const nestedMissingDb = {
+      prepare: () => ({
+        bind: () => ({
+          all: async () => {
+            throw new Error("Wrapper failure", {
+              cause: new Error("D1_ERROR: no such table: site_settings"),
+            });
+          },
+        }),
+      }),
+    } as unknown as RinD1Database;
+    const fallback = await readSyncSchedule(nestedMissingDb);
+    expect(fallback.mode).toBe("interval");
+    expect(fallback.timezone).toBe("UTC");
+
     raw.close();
   });
 });

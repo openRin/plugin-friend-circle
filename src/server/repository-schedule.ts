@@ -14,11 +14,22 @@ import { isD1ReadOnlyOrQuotaError } from "../migrations.ts";
 const I18N_CONFIG_SETTING_KEY = "i18n.config";
 
 function isMissingSiteSettingsError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return /no such table:\s*site_settings/i.test(msg);
+  let current: unknown = err;
+  for (let depth = 0; current != null && depth < 5; depth += 1) {
+    const msg = current instanceof Error ? current.message : String(current);
+    if (/no such table:\s*site_settings/i.test(msg)) return true;
+    current =
+      typeof current === "object" && "cause" in current
+        ? (current as { cause?: unknown }).cause
+        : undefined;
+  }
+  return false;
 }
 
-export async function readSyncSchedule(db: RinD1Database): Promise<FriendCircleSyncScheduleDTO> {
+async function readSyncScheduleWithMeta(db: RinD1Database): Promise<{
+  schedule: FriendCircleSyncScheduleDTO;
+  persisted: boolean;
+}> {
   let rows: Array<{ key: string; value_json?: string }>;
   try {
     const res = await db
@@ -29,9 +40,12 @@ export async function readSyncSchedule(db: RinD1Database): Promise<FriendCircleS
   } catch (err) {
     if (isMissingSiteSettingsError(err)) {
       return {
-        ...DEFAULT_SYNC_SCHEDULE_CONFIG,
-        timezone: "UTC",
-        lastScheduledSyncAt: null,
+        schedule: {
+          ...DEFAULT_SYNC_SCHEDULE_CONFIG,
+          timezone: "UTC",
+          lastScheduledSyncAt: null,
+        },
+        persisted: false,
       };
     }
     throw err;
@@ -47,9 +61,17 @@ export async function readSyncSchedule(db: RinD1Database): Promise<FriendCircleS
   const stored = parseStoredSyncScheduleJson(scheduleJson);
   const timezone = extractTimezoneFromI18nJson(i18nJson);
   return {
-    ...stored,
-    timezone,
+    schedule: {
+      ...stored,
+      timezone,
+    },
+    persisted: scheduleJson !== undefined,
   };
+}
+
+export async function readSyncSchedule(db: RinD1Database): Promise<FriendCircleSyncScheduleDTO> {
+  const { schedule } = await readSyncScheduleWithMeta(db);
+  return schedule;
 }
 
 export async function saveSyncSchedule(
@@ -57,13 +79,22 @@ export async function saveSyncSchedule(
   input: UpdateSyncScheduleInput,
   nowIso = new Date().toISOString(),
 ): Promise<FriendCircleSyncScheduleDTO> {
-  const current = await readSyncSchedule(db);
+  const { schedule: current, persisted } = await readSyncScheduleWithMeta(db);
   const next = {
     mode: input.mode,
     intervalHours: input.intervalHours ?? current.intervalHours,
     dailyHour: input.dailyHour ?? current.dailyHour,
     lastScheduledSyncAt: current.lastScheduledSyncAt,
   };
+
+  if (
+    persisted &&
+    current.mode === next.mode &&
+    current.intervalHours === next.intervalHours &&
+    current.dailyHour === next.dailyHour
+  ) {
+    return current;
+  }
 
   await db
     .prepare(
@@ -88,10 +119,23 @@ export async function recordLastScheduledSyncAt(
   current: FriendCircleSyncScheduleDTO,
   syncedAtIso: string,
 ): Promise<void> {
+  let latest = current;
+  try {
+    latest = await readSyncSchedule(db);
+  } catch (err) {
+    if (isD1ReadOnlyOrQuotaError(err)) {
+      console.warn(
+        "[friend-circle] Skipping lastScheduledSyncAt update due to D1 write quota / read-only:",
+        err,
+      );
+      return;
+    }
+    if (!isMissingSiteSettingsError(err)) throw err;
+  }
   const payload = {
-    mode: current.mode,
-    intervalHours: current.intervalHours,
-    dailyHour: current.dailyHour,
+    mode: latest.mode,
+    intervalHours: latest.intervalHours,
+    dailyHour: latest.dailyHour,
     lastScheduledSyncAt: syncedAtIso,
   };
   try {

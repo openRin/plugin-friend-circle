@@ -65,8 +65,10 @@ const {
   scheduleDialogOpen,
   scheduleLoading,
   scheduleSaving,
+  scheduleLoadError,
   schedule,
   openScheduleDialog,
+  reloadSchedule,
   saveSchedule,
 } = useSyncSchedule();
 
@@ -229,6 +231,8 @@ useTopbarPublicLink(() => ({
       :schedule="schedule"
       :loading="scheduleLoading"
       :saving="scheduleSaving"
+      :load-error="scheduleLoadError"
+      @retry="reloadSchedule"
       @submit="saveSchedule"
     />
   </RinColumn>

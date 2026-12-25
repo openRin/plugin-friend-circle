@@ -118,5 +118,7 @@ export const friendCircleAdmin = {
     syncGlobalCronHint:
       "Actual execution aligns with the global Worker Cron trigger (default hourly: 0 * * * *). Overriding or disabling WORKER_CRONS affects when this check runs.",
     scheduleSaved: "Sync schedule saved",
+    scheduleLoadFailed: "Failed to load sync schedule",
+    retry: "Retry",
   },
 } as const;

@@ -147,10 +147,6 @@ export const friendCircleServerPlugin = defineServerPlugin({
         cron.register(FRIEND_CIRCLE_CRON_ID, async (cronCtx) => {
           if (!queueService) return;
           try {
-            const ids = await withFriendCircleSchema(cronCtx.db, () =>
-              listEnabledSourceIds(cronCtx.db, MAX_CRON_SOURCES),
-            );
-            if (ids.length === 0) return;
             const schedule = await readSyncSchedule(cronCtx.db);
             const rawScheduledTime = (cronCtx.controller as { scheduledTime?: unknown } | undefined)
               ?.scheduledTime;
@@ -159,6 +155,10 @@ export const friendCircleServerPlugin = defineServerPlugin({
                 ? rawScheduledTime
                 : Date.now();
             if (!shouldRunScheduledSync(schedule, nowMs)) return;
+            const ids = await withFriendCircleSchema(cronCtx.db, () =>
+              listEnabledSourceIds(cronCtx.db, MAX_CRON_SOURCES),
+            );
+            if (ids.length === 0) return;
             await enqueueSourceSync(queueService, cronCtx.env, cronCtx.execCtx, ids, {
               dedupeKey: "friend-circle:sync",
             });

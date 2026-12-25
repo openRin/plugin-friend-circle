@@ -99,7 +99,6 @@ export const friendCircleAdmin = {
     restore: "恢复",
     batchApprove: "批量通过 ({count})",
     batchBlock: "批量屏蔽 ({count})",
-    batchRestore: "批量恢复 ({count})",
     moderationUpdated: "已更新 {count} 条内容状态",
     selectAll: "全选",
     taskSync: "抓取友链朋友圈订阅源",

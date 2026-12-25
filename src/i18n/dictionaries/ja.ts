@@ -99,7 +99,6 @@ export const friendCircleAdmin = {
     restore: "復元",
     batchApprove: "一括承認 ({count})",
     batchBlock: "一括ブロック ({count})",
-    batchRestore: "一括復元 ({count})",
     moderationUpdated: "{count} 件を更新しました",
     selectAll: "すべて選択",
     taskSync: "フレンドサークルのフィードを同期",

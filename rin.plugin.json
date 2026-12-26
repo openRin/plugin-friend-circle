@@ -25,6 +25,7 @@
     }
   },
   "defaultEnabled": true,
+  "affectsPublicSite": true,
   "workerRoutes": ["/circle/random"],
   "islands": {
     "circle": "./src/island.ts"

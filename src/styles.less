@@ -259,3 +259,31 @@
   border-radius: var(--rin-radius-sm, 0.5rem);
   font-size: 0.8125rem;
 }
+
+.rin-circle-random-btn,
+.rin-circle-chip,
+.rin-circle-platform-pill,
+.rin-circle-page-link,
+.rin-circle-product-icon-wrap,
+.rin-circle-product-title,
+.rin-circle-product-source,
+.rin-circle-source,
+.rin-circle-detail-link,
+.rin-circle-slot-more,
+.rin-circle-title-link,
+.rin-circle-compact-main {
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rin-circle-random-btn,
+  .rin-circle-chip,
+  .rin-circle-platform-pill,
+  .rin-circle-page-link,
+  [data-fc-root][data-fc-loading="true"] [data-fc-list] {
+    transition: none;
+  }
+}

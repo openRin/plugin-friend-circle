@@ -228,6 +228,7 @@ export async function ensureFriendCircleTables(db: RinD1Database): Promise<void>
 const MISSING_SCHEMA_RE = /no such (?:table|column)/i;
 const D1_READONLY_OR_QUOTA_RE =
   /D1_ERROR.*(?:exceeded|limit|quota)|attempt to write a readonly database|SQLITE_READONLY|database is read-only|daily row/i;
+const UNIQUE_CONSTRAINT_RE = /UNIQUE constraint failed/i;
 
 function matchesErrorChain(err: unknown, pattern: RegExp): boolean {
   let current: unknown = err;
@@ -248,6 +249,23 @@ export function isMissingFriendCircleSchemaError(err: unknown): boolean {
 
 export function isD1ReadOnlyOrQuotaError(err: unknown): boolean {
   return matchesErrorChain(err, D1_READONLY_OR_QUOTA_RE);
+}
+
+export function isUniqueConstraintError(err: unknown): boolean {
+  return matchesErrorChain(err, UNIQUE_CONSTRAINT_RE);
+}
+
+export async function readWithFriendCircleSchemaFallback<T>(
+  _db: RinD1Database,
+  fn: () => Promise<T>,
+  fallback: T,
+): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!isMissingFriendCircleSchemaError(err)) throw err;
+    return fallback;
+  }
 }
 
 export async function withFriendCircleSchema<T>(

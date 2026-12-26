@@ -5,7 +5,7 @@ import {
   type FriendCircleItemStatus,
   PUBLIC_PAGE_SIZE,
 } from "../lib/types.ts";
-import { ensureFriendCircleTables, withFriendCircleSchema } from "../migrations.ts";
+import { ensureFriendCircleTables, readWithFriendCircleSchemaFallback } from "../migrations.ts";
 import { getChannelBySlug, listPublicChannelItems, updateItemStatuses } from "./repository.ts";
 
 function isValidItemStatus(raw: unknown): raw is FriendCircleItemStatus {
@@ -62,26 +62,39 @@ export const FRIEND_CIRCLE_MCP_TOOLS: readonly McpToolDefinition[] = [
           ? rawSourceId
           : null;
 
-      return withFriendCircleSchema(db, async () => {
-        let channelId = DEFAULT_CHANNEL_ID;
-        if (typeof args.channelSlug === "string" && args.channelSlug.trim()) {
-          const ch = await getChannelBySlug(db, args.channelSlug);
-          if (!ch?.enabled) {
-            return { data: { error: "Channel not found" }, isError: true };
+      return readWithFriendCircleSchemaFallback(
+        db,
+        async () => {
+          let channelId = DEFAULT_CHANNEL_ID;
+          if (typeof args.channelSlug === "string" && args.channelSlug.trim()) {
+            const ch = await getChannelBySlug(db, args.channelSlug);
+            if (!ch?.enabled) {
+              return { data: { error: "Channel not found" }, isError: true };
+            }
+            channelId = ch.id;
+          } else if (args.channelId !== undefined) {
+            const parsed = Number(args.channelId);
+            if (Number.isInteger(parsed) && parsed > 0) channelId = parsed;
           }
-          channelId = ch.id;
-        } else if (args.channelId !== undefined) {
-          const parsed = Number(args.channelId);
-          if (Number.isInteger(parsed) && parsed > 0) channelId = parsed;
-        }
 
-        const result = await listPublicChannelItems(db, channelId, {
-          page,
-          pageSize,
-          sourceId,
-        });
-        return { data: result };
-      });
+          const result = await listPublicChannelItems(db, channelId, {
+            page,
+            pageSize,
+            sourceId,
+          });
+          return { data: result };
+        },
+        {
+          data: {
+            items: [],
+            total: 0,
+            page,
+            pageSize,
+            enabledSourceCount: 0,
+            totalAllItems: 0,
+          },
+        },
+      );
     },
   },
   {

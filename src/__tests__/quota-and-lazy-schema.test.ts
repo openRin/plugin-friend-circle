@@ -580,36 +580,45 @@ describe("D1 read-only / quota handling and full lazy read wrapping", () => {
     raw.close();
   });
 
-  test("mcp-tools, ssr, and public-routes wrap full read blocks for partial legacy schemas", async () => {
+  test("mcp-tools, ssr, and public-routes return zero-DDL fallbacks for partial legacy schemas", async () => {
+    const assertZeroDdl = (sqls: string[]) => {
+      expect(
+        sqls.filter((s) =>
+          /^\s*(CREATE|ALTER|DROP|PRAGMA|INSERT|UPDATE|DELETE|REPLACE)\b/i.test(s),
+        ),
+      ).toHaveLength(0);
+    };
+
     // 1. public-routes GET /channels/:slug/items on partial legacy schema (missing pinned/moderation_mode/meta_json)
     {
       const { db, raw } = createPartialLegacySchemaDb();
-      const app = createFriendCirclePublicRoutes(() => db);
+      const { db: roDb, allSqls } = wrapWriteBlockedD1(db);
+      const app = createFriendCirclePublicRoutes(() => roDb);
       const res = await app.fetch(new Request("https://site.example/channels/circle/items"));
-      expect(res.status).toBe(200);
-      const json = (await res.json()) as {
-        items: Array<{ title: string }>;
-        sources: Array<{ pinned: boolean }>;
-      };
-      expect(json.items.map((i) => i.title)).toEqual(["Legacy Item"]);
-      expect(json.sources[0]?.pinned).toBe(false);
+      expect(res.status).toBe(404);
+      assertZeroDdl(allSqls);
       raw.close();
     }
 
     // 2. public-routes GET /items on partial legacy schema
     {
       const { db, raw } = createPartialLegacySchemaDb();
-      const app = createFriendCirclePublicRoutes(() => db);
+      const { db: roDb, allSqls } = wrapWriteBlockedD1(db);
+      const app = createFriendCirclePublicRoutes(() => roDb);
       const res = await app.fetch(new Request("https://site.example/items"));
       expect(res.status).toBe(200);
-      const json = (await res.json()) as { items: Array<{ title: string }> };
-      expect(json.items.map((i) => i.title)).toEqual(["Legacy Item"]);
+      const json = (await res.json()) as { items: unknown[]; total: number; sources: unknown[] };
+      expect(json.items).toEqual([]);
+      expect(json.total).toBe(0);
+      expect(json.sources).toEqual([]);
+      assertZeroDdl(allSqls);
       raw.close();
     }
 
     // 3. ssr friend-circle load on partial legacy schema
     {
       const { db, raw } = createPartialLegacySchemaDb();
+      const { db: roDb, allSqls } = wrapWriteBlockedD1(db);
       const pages = new Map<string, SsrPageDefinition<unknown>>();
       friendCircleSsrPlugin.apply(
         {
@@ -628,15 +637,15 @@ describe("D1 read-only / quota handling and full lazy read wrapping", () => {
         {
           path: "/circle",
           url: new URL("https://site.example/circle"),
-          db,
+          db: roDb,
           site: {},
           preloadedSite: {},
         },
         { routePath: "/circle", page: "1" },
       );
-      expect((loaded!.data as { items: Array<{ title: string }> }).items[0]?.title).toBe(
-        "Legacy Item",
-      );
+      expect((loaded!.data as { items: unknown[]; total: number }).items).toEqual([]);
+      expect((loaded!.data as { total: number }).total).toBe(0);
+      assertZeroDdl(allSqls);
       raw.close();
     }
 
@@ -644,6 +653,7 @@ describe("D1 read-only / quota handling and full lazy read wrapping", () => {
     {
       const { db, raw } = createSqliteD1();
       raw.exec(FRIEND_CIRCLE_MIGRATIONS[0]!.sql);
+      const { db: roDb, allSqls } = wrapWriteBlockedD1(db);
       const pages = new Map<string, SsrPageDefinition<unknown>>();
       friendCircleSsrPlugin.apply(
         {
@@ -662,7 +672,7 @@ describe("D1 read-only / quota handling and full lazy read wrapping", () => {
         {
           path: "/circle/random",
           url: new URL("https://site.example/circle/random"),
-          db,
+          db: roDb,
           site: {},
           preloadedSite: {},
         },
@@ -670,12 +680,14 @@ describe("D1 read-only / quota handling and full lazy read wrapping", () => {
       );
       expect(randomLoaded?.rawResponse?.status).toBe(302);
       expect(randomLoaded?.rawResponse?.headers?.Location).toBe("/circle");
+      assertZeroDdl(allSqls);
       raw.close();
     }
 
     // 5. mcp-tools list_friend_circle on partial legacy schema
     {
       const { db, raw } = createPartialLegacySchemaDb();
+      const { db: roDb, allSqls } = wrapWriteBlockedD1(db);
       const listTool = FRIEND_CIRCLE_MCP_TOOLS.find((t) => t.name === "list_friend_circle")!;
       const res = await listTool.execute(
         { channelSlug: "circle", page: 1, pageSize: 10 },
@@ -685,11 +697,13 @@ describe("D1 read-only / quota handling and full lazy read wrapping", () => {
           user: null,
           authMode: null,
           sessionId: null,
-          rawDb: db,
+          rawDb: roDb,
           internalFetch: async () => new Response(),
         },
       );
-      expect((res.data as { items: Array<{ title: string }> }).items[0]?.title).toBe("Legacy Item");
+      expect((res.data as { items: unknown[]; total: number }).items).toEqual([]);
+      expect((res.data as { total: number }).total).toBe(0);
+      assertZeroDdl(allSqls);
       raw.close();
     }
   });

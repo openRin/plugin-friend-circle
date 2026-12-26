@@ -10,7 +10,11 @@ import {
   MAX_ITEMS_PER_SOURCE,
 } from "../lib/types.ts";
 import { sanitizeHttpUrl, validateExternalFeedUrl } from "../lib/url-guard.ts";
-import { isD1ReadOnlyOrQuotaError, isMissingFriendCircleSchemaError } from "../migrations.ts";
+import {
+  isD1ReadOnlyOrQuotaError,
+  isMissingFriendCircleSchemaError,
+  isUniqueConstraintError,
+} from "../migrations.ts";
 import {
   createSource,
   getSourceById,
@@ -261,8 +265,12 @@ export async function importFromFriendsTable(
       );
       existingFeeds.add(feedUrl);
       imported += 1;
-    } catch {
-      skipped += 1;
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        skipped += 1;
+        continue;
+      }
+      throw err;
     }
   }
 

@@ -162,6 +162,12 @@ const formattedDate = computed(() => {
   &:hover {
     color: var(--rin-accent);
   }
+
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 2px;
+    border-radius: 0.25rem;
+  }
 }
 
 .fc-pinned-icon {
@@ -207,5 +213,11 @@ const formattedDate = computed(() => {
 @keyframes fc-rotate {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fc-spin {
+    animation: none;
+  }
 }
 </style>

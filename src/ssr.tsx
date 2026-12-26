@@ -17,7 +17,7 @@ import {
   MAX_MIRROR_PAGES,
   PUBLIC_PAGE_SIZE,
 } from "./lib/types.ts";
-import { withFriendCircleSchema } from "./migrations.ts";
+import { readWithFriendCircleSchemaFallback } from "./migrations.ts";
 import {
   countEnabledPublicItems,
   getChannelByRoutePath,
@@ -31,7 +31,13 @@ import {
   renderCircleContent,
   renderShowcaseSlotContent,
 } from "./ssr/circle-view.tsx";
-import { isRouteAllowedByHint, readRouteMap, readShowcaseChannels } from "./ssr/route-hints.ts";
+import {
+  createEmptyCircleFallback,
+  createRandomRedirectResponse,
+  isRouteAllowedByHint,
+  readRouteMap,
+  readShowcaseChannels,
+} from "./ssr/route-hints.ts";
 
 registerFriendCirclePublicI18n();
 
@@ -47,7 +53,7 @@ export type MirrorableSsrPageDefinition<TData> = SsrPageDefinition<TData> & {
 };
 
 export async function buildCircleMirrorPaths(ctx: MirrorPathsContext): Promise<string[]> {
-  const channelCounts = await withFriendCircleSchema(ctx.db, async () => {
+  const channelCounts = await readWithFriendCircleSchemaFallback(ctx.db, async () => {
     const channels = await listEnabledPublicChannels(ctx.db);
     return Promise.all(
       channels.map(async (ch) => ({
@@ -55,7 +61,7 @@ export async function buildCircleMirrorPaths(ctx: MirrorPathsContext): Promise<s
         total: await countEnabledPublicItems(ctx.db, ch.id),
       })),
     );
-  });
+  }, []);
   const paths = new Set<string>();
   const defaultLocale = ctx.defaultLocale ?? "zh-CN";
 
@@ -131,22 +137,19 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
         async load({ db, preloadedSite, site }, params) {
           const routePath = params.routePath || DEFAULT_CHANNEL_ROUTE_PATH;
           if (!isRouteAllowedByHint(routePath, preloadedSite, site)) return null;
-          return withFriendCircleSchema(db, async () => {
-            const channel = await getChannelByRoutePath(db, routePath);
-            if (!channel?.enabled) return null;
-            const target =
-              (await pickRandomItemUrl(db, undefined, channel.id)) ?? channel.routePath;
-            return {
-              data: null,
-              rawResponse: {
-                body: "",
-                contentType: "text/plain; charset=utf-8",
-                status: 302,
-                cacheControl: "no-store",
-                headers: { Location: target },
-              },
-            };
-          });
+          return readWithFriendCircleSchemaFallback(
+            db,
+            async () => {
+              const channel = await getChannelByRoutePath(db, routePath);
+              if (!channel?.enabled) return null;
+              const target =
+                (await pickRandomItemUrl(db, undefined, channel.id)) ?? channel.routePath;
+              return createRandomRedirectResponse(target);
+            },
+            routePath === DEFAULT_CHANNEL_ROUTE_PATH
+              ? createRandomRedirectResponse(routePath)
+              : null,
+          );
         },
         render() {
           return null;
@@ -172,15 +175,23 @@ export const friendCircleSsrPlugin = defineSsrPlugin({
             ? parsedSource
             : null;
 
-        const loaded = await withFriendCircleSchema(db, async () => {
-          const channel = await getChannelByRoutePath(db, routePath);
-          if (!channel?.enabled) return null;
-          const [feed, sources] = await Promise.all([
-            listPublicChannelItems(db, channel.id, { page, pageSize: PUBLIC_PAGE_SIZE, sourceId }),
-            listEnabledSourcesForFilter(db, channel.id),
-          ]);
-          return { channel, feed, sources };
-        });
+        const loaded = await readWithFriendCircleSchemaFallback(
+          db,
+          async () => {
+            const channel = await getChannelByRoutePath(db, routePath);
+            if (!channel?.enabled) return null;
+            const [feed, sources] = await Promise.all([
+              listPublicChannelItems(db, channel.id, {
+                page,
+                pageSize: PUBLIC_PAGE_SIZE,
+                sourceId,
+              }),
+              listEnabledSourcesForFilter(db, channel.id),
+            ]);
+            return { channel, feed, sources };
+          },
+          routePath === DEFAULT_CHANNEL_ROUTE_PATH ? createEmptyCircleFallback(page) : null,
+        );
         if (!loaded) return null;
         const { channel, feed, sources } = loaded;
 

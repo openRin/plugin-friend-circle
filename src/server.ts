@@ -12,6 +12,7 @@ import {
   FRIEND_CIRCLE_MIGRATIONS,
   FRIEND_CIRCLE_OWNED_TABLES,
   isD1ReadOnlyOrQuotaError,
+  readWithFriendCircleSchemaFallback,
   withFriendCircleSchema,
 } from "./migrations.ts";
 import { FRIEND_CIRCLE_MCP_TOOLS } from "./server/mcp-tools.ts";
@@ -155,8 +156,10 @@ export const friendCircleServerPlugin = defineServerPlugin({
                 ? rawScheduledTime
                 : Date.now();
             if (!shouldRunScheduledSync(schedule, nowMs)) return;
-            const ids = await withFriendCircleSchema(cronCtx.db, () =>
-              listEnabledSourceIds(cronCtx.db, MAX_CRON_SOURCES),
+            const ids = await readWithFriendCircleSchemaFallback(
+              cronCtx.db,
+              () => listEnabledSourceIds(cronCtx.db, MAX_CRON_SOURCES),
+              [],
             );
             if (ids.length === 0) return;
             await enqueueSourceSync(queueService, cronCtx.env, cronCtx.execCtx, ids, {

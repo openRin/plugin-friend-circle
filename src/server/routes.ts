@@ -7,29 +7,34 @@ import { AppError, validateJson } from "@openrin/server/errors";
 import { registerFriendCircleServerErrors } from "../i18n/errors.ts";
 import {
   ADMIN_PAGE_SIZE,
-  type BatchUpdateItemStatusInput,
-  BatchUpdateItemStatusSchema,
   type CreateSourceInput,
   CreateSourceSchema,
-  type FriendCircleItemStatus,
-  type UpdateItemStatusInput,
-  UpdateItemStatusSchema,
   type UpdateSourceInput,
   UpdateSourceSchema,
 } from "../lib/types.ts";
 import { validateExternalFeedUrl } from "../lib/url-guard.ts";
-import { ensureFriendCircleTables, withFriendCircleSchema } from "../migrations.ts";
+import {
+  ensureFriendCircleTables,
+  isUniqueConstraintError,
+  readWithFriendCircleSchemaFallback,
+} from "../migrations.ts";
 import {
   createSource,
   deleteSource,
   getChannelById,
   getSourceById,
-  listAdminItems,
   listSources,
-  updateItemStatuses,
   updateSource,
 } from "./repository.ts";
+import {
+  type D1QuotaRouteContext,
+  d1QuotaDegradedResponse,
+  parseId,
+  parseOptionalInt,
+  runD1Mutation,
+} from "./route-utils.ts";
 import { registerChannelAdminRoutes } from "./routes-channels.ts";
+import { registerItemAdminRoutes } from "./routes-items.ts";
 import { registerSyncScheduleAdminRoutes } from "./routes-schedule.ts";
 import {
   enqueueAllEnabledSources,
@@ -38,38 +43,12 @@ import {
   syncSingleSource,
 } from "./sync.ts";
 
-function parseId(raw: string | undefined): number {
-  const num = Number(raw);
-  if (!Number.isInteger(num) || num <= 0) {
-    throw new AppError("BAD_REQUEST", 400, "friendCircle.invalidId");
-  }
-  return num;
-}
-
-function parseOptionalInt(raw: string | undefined): number | null {
-  if (!raw) return null;
-  const num = Number(raw);
-  return Number.isInteger(num) && num > 0 ? num : null;
-}
-
-function parseItemStatusFilter(raw: string | undefined): FriendCircleItemStatus | null {
-  if (raw === "approved" || raw === "pending" || raw === "blocked") return raw;
-  return null;
-}
-
 function parseOptionalAvatarUrl(raw: string | undefined): string {
   const trimmed = raw?.trim() ?? "";
   if (!trimmed) return "";
   const safe = validateExternalFeedUrl(trimmed);
-  if (!safe) {
-    throw new AppError("BAD_REQUEST", 400, "friendCircle.invalidUrl");
-  }
+  if (!safe) throw new AppError("BAD_REQUEST", 400, "friendCircle.invalidUrl");
   return safe;
-}
-
-function isUniqueConstraintError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return /UNIQUE constraint failed/i.test(msg);
 }
 
 export function createFriendCircleRoutes(
@@ -81,6 +60,7 @@ export function createFriendCircleRoutes(
   app.use("*", requirePermission("site:manage"));
 
   registerChannelAdminRoutes(app, getDb);
+  registerItemAdminRoutes(app, getDb);
   registerSyncScheduleAdminRoutes(app, getDb);
 
   app.get("/sources", async (c) => {
@@ -89,16 +69,21 @@ export function createFriendCircleRoutes(
     const pageSize = Number(c.req.query("pageSize") ?? String(ADMIN_PAGE_SIZE)) || ADMIN_PAGE_SIZE;
     const query = c.req.query("q") ?? "";
     const channelId = parseOptionalInt(c.req.query("channelId"));
-    const result = await withFriendCircleSchema(db, () =>
-      listSources(db, { page, pageSize, query, channelId }),
+    const result = await readWithFriendCircleSchemaFallback(
+      db,
+      () => listSources(db, { page, pageSize, query, channelId }),
+      {
+        items: [],
+        total: 0,
+        page: Math.max(1, Math.floor(page)),
+        pageSize: Math.min(100, Math.max(1, Math.floor(pageSize))),
+      },
     );
     return c.json(result);
   });
 
-  app.post(
-    "/sources",
-    validateJson(CreateSourceSchema, "friendCircle.invalidPayload"),
-    async (c) => {
+  app.post("/sources", validateJson(CreateSourceSchema, "friendCircle.invalidPayload"), async (c) =>
+    runD1Mutation(c, async () => {
       const db = c.get("rawDb") ?? getDb();
       await ensureFriendCircleTables(db);
       const input = c.req.valid<CreateSourceInput>("json");
@@ -130,7 +115,6 @@ export function createFriendCircleRoutes(
         }
         throw err;
       }
-
       const queue = options?.getQueue?.();
       if (input.syncNow && created.enabled && queue) {
         const env = (c.env ?? {}) as unknown as Record<string, unknown>;
@@ -141,54 +125,55 @@ export function createFriendCircleRoutes(
         });
       }
       return c.json({ item: created }, 201);
-    },
+    }),
   );
 
-  const handleUpdateSource = async (c: {
-    get: (k: "rawDb") => RinD1Database | undefined;
-    req: { param: (k: string) => string | undefined; valid: <T>(t: "json") => T };
-    json: (data: unknown) => Response;
-  }) => {
-    const db = c.get("rawDb") ?? getDb();
-    await ensureFriendCircleTables(db);
-    const id = parseId(c.req.param("id"));
-    const input = c.req.valid<UpdateSourceInput>("json");
-    const patch: Parameters<typeof updateSource>[2] = {};
-    if (input.channelId !== undefined) {
-      const ch = await getChannelById(db, input.channelId);
-      if (!ch) throw new AppError("NOT_FOUND", 404, "friendCircle.channelNotFound");
-      patch.channelId = input.channelId;
-    }
-    if (input.name !== undefined) patch.name = input.name;
-    if (input.enabled !== undefined) patch.enabled = input.enabled;
-    if (input.moderationMode !== undefined) patch.moderationMode = input.moderationMode;
-    if (input.pinned !== undefined) patch.pinned = input.pinned;
-    if (input.siteUrl !== undefined) {
-      const safe = validateExternalFeedUrl(input.siteUrl);
-      if (!safe) throw new AppError("BAD_REQUEST", 400, "friendCircle.invalidUrl");
-      patch.siteUrl = safe;
-    }
-    if (input.feedUrl !== undefined) {
-      const safe = validateExternalFeedUrl(input.feedUrl);
-      if (!safe) throw new AppError("BAD_REQUEST", 400, "friendCircle.invalidUrl");
-      patch.feedUrl = safe;
-    }
-    if (input.avatarUrl !== undefined) {
-      patch.avatarUrl = parseOptionalAvatarUrl(input.avatarUrl);
-    }
-
-    let updated: Awaited<ReturnType<typeof updateSource>>;
-    try {
-      updated = await updateSource(db, id, patch);
-    } catch (err) {
-      if (isUniqueConstraintError(err)) {
-        throw new AppError("CONFLICT", 409, "friendCircle.duplicateFeed");
+  const handleUpdateSource = async (
+    c: D1QuotaRouteContext & {
+      get: (k: "rawDb") => RinD1Database | undefined;
+      req: { param: (k: string) => string | undefined; valid: <T>(t: "json") => T };
+    },
+  ) =>
+    runD1Mutation(c, async () => {
+      const db = c.get("rawDb") ?? getDb();
+      await ensureFriendCircleTables(db);
+      const id = parseId(c.req.param("id"));
+      const input = c.req.valid<UpdateSourceInput>("json");
+      const patch: Parameters<typeof updateSource>[2] = {};
+      if (input.channelId !== undefined) {
+        const ch = await getChannelById(db, input.channelId);
+        if (!ch) throw new AppError("NOT_FOUND", 404, "friendCircle.channelNotFound");
+        patch.channelId = input.channelId;
       }
-      throw err;
-    }
-    if (!updated) throw new AppError("NOT_FOUND", 404, "friendCircle.sourceNotFound");
-    return c.json({ item: updated });
-  };
+      if (input.name !== undefined) patch.name = input.name;
+      if (input.enabled !== undefined) patch.enabled = input.enabled;
+      if (input.moderationMode !== undefined) patch.moderationMode = input.moderationMode;
+      if (input.pinned !== undefined) patch.pinned = input.pinned;
+      if (input.siteUrl !== undefined) {
+        const safe = validateExternalFeedUrl(input.siteUrl);
+        if (!safe) throw new AppError("BAD_REQUEST", 400, "friendCircle.invalidUrl");
+        patch.siteUrl = safe;
+      }
+      if (input.feedUrl !== undefined) {
+        const safe = validateExternalFeedUrl(input.feedUrl);
+        if (!safe) throw new AppError("BAD_REQUEST", 400, "friendCircle.invalidUrl");
+        patch.feedUrl = safe;
+      }
+      if (input.avatarUrl !== undefined) {
+        patch.avatarUrl = parseOptionalAvatarUrl(input.avatarUrl);
+      }
+      let updated: Awaited<ReturnType<typeof updateSource>>;
+      try {
+        updated = await updateSource(db, id, patch);
+      } catch (err) {
+        if (isUniqueConstraintError(err)) {
+          throw new AppError("CONFLICT", 409, "friendCircle.duplicateFeed");
+        }
+        throw err;
+      }
+      if (!updated) throw new AppError("NOT_FOUND", 404, "friendCircle.sourceNotFound");
+      return c.json({ item: updated });
+    });
 
   app.put(
     "/sources/:id",
@@ -201,94 +186,64 @@ export function createFriendCircleRoutes(
     handleUpdateSource as never,
   );
 
-  app.delete("/sources/:id", async (c) => {
-    const db = c.get("rawDb") ?? getDb();
-    await ensureFriendCircleTables(db);
-    const id = parseId(c.req.param("id"));
-    if (!(await deleteSource(db, id))) {
-      throw new AppError("NOT_FOUND", 404, "friendCircle.sourceNotFound");
-    }
-    return c.json({ ok: true });
-  });
-
-  app.post("/sources/:id/sync", async (c) => {
-    const db = c.get("rawDb") ?? getDb();
-    await ensureFriendCircleTables(db);
-    const id = parseId(c.req.param("id"));
-    if (!(await getSourceById(db, id))) {
-      throw new AppError("NOT_FOUND", 404, "friendCircle.sourceNotFound");
-    }
-    const queue = options?.getQueue?.();
-    if (queue) {
-      const env = (c.env ?? {}) as unknown as Record<string, unknown>;
-      await enqueueSourceSync(queue, env, c.executionCtx, [id], {
-        createdBy: c.get("user")?.id ?? null,
-      });
-      return c.json({ mode: "queued", queued: 1 });
-    }
-    const result = await syncSingleSource(db, id);
-    return c.json({ mode: "inline", ...result });
-  });
-
-  app.get("/items", async (c) => {
-    const db = c.get("rawDb") ?? getDb();
-    const result = await withFriendCircleSchema(db, () =>
-      listAdminItems(db, {
-        channelId: parseOptionalInt(c.req.query("channelId")),
-        sourceId: parseOptionalInt(c.req.query("sourceId")),
-        status: parseItemStatusFilter(c.req.query("status")),
-        query: c.req.query("q") ?? "",
-        page: Number(c.req.query("page") ?? "1") || 1,
-        pageSize: Number(c.req.query("pageSize") ?? String(ADMIN_PAGE_SIZE)) || ADMIN_PAGE_SIZE,
-      }),
-    );
-    return c.json(result);
-  });
-
-  app.patch(
-    "/items/:id/status",
-    validateJson(UpdateItemStatusSchema, "friendCircle.invalidPayload"),
-    async (c) => {
+  app.delete("/sources/:id", async (c) =>
+    runD1Mutation(c, async () => {
       const db = c.get("rawDb") ?? getDb();
       await ensureFriendCircleTables(db);
       const id = parseId(c.req.param("id"));
-      const { status } = c.req.valid<UpdateItemStatusInput>("json");
-      const res = await updateItemStatuses(db, [id], status);
-      return c.json({ ok: res.updated > 0, updated: res.updated, status });
-    },
+      if (!(await deleteSource(db, id))) {
+        throw new AppError("NOT_FOUND", 404, "friendCircle.sourceNotFound");
+      }
+      return c.json({ ok: true });
+    }),
   );
 
-  app.post(
-    "/items/batch-status",
-    validateJson(BatchUpdateItemStatusSchema, "friendCircle.invalidPayload"),
-    async (c) => {
+  app.post("/sources/:id/sync", async (c) =>
+    runD1Mutation(c, async () => {
       const db = c.get("rawDb") ?? getDb();
       await ensureFriendCircleTables(db);
-      const { ids, status } = c.req.valid<BatchUpdateItemStatusInput>("json");
-      const res = await updateItemStatuses(db, ids, status);
-      return c.json({ ok: true, updated: res.updated, status });
-    },
+      const id = parseId(c.req.param("id"));
+      if (!(await getSourceById(db, id))) {
+        throw new AppError("NOT_FOUND", 404, "friendCircle.sourceNotFound");
+      }
+      const queue = options?.getQueue?.();
+      if (queue) {
+        const env = (c.env ?? {}) as unknown as Record<string, unknown>;
+        await enqueueSourceSync(queue, env, c.executionCtx, [id], {
+          createdBy: c.get("user")?.id ?? null,
+        });
+        return c.json({ mode: "queued", queued: 1 });
+      }
+      const result = await syncSingleSource(db, id);
+      if (result.quotaSkipped) {
+        return d1QuotaDegradedResponse(c, result.error);
+      }
+      return c.json({ mode: "inline", ...result });
+    }),
   );
 
-  app.post("/sync-all", async (c) => {
-    const db = c.get("rawDb") ?? getDb();
-    await ensureFriendCircleTables(db);
-    const queue = options?.getQueue?.();
-    if (!queue) return c.json({ mode: "unavailable", queued: 0 });
-    const env = (c.env ?? {}) as unknown as Record<string, unknown>;
-    const queued = await enqueueAllEnabledSources(db, queue, env, c.executionCtx, undefined, {
-      createdBy: c.get("user")?.id ?? null,
-    });
-    return c.json({ mode: "queued", queued });
-  });
+  app.post("/sync-all", async (c) =>
+    runD1Mutation(c, async () => {
+      const db = c.get("rawDb") ?? getDb();
+      await ensureFriendCircleTables(db);
+      const queue = options?.getQueue?.();
+      if (!queue) return c.json({ mode: "unavailable", queued: 0 });
+      const env = (c.env ?? {}) as unknown as Record<string, unknown>;
+      const queued = await enqueueAllEnabledSources(db, queue, env, c.executionCtx, undefined, {
+        createdBy: c.get("user")?.id ?? null,
+      });
+      return c.json({ mode: "queued", queued });
+    }),
+  );
 
-  app.post("/import-from-friends", async (c) => {
-    const db = c.get("rawDb") ?? getDb();
-    await ensureFriendCircleTables(db);
-    const channelId = parseOptionalInt(c.req.query("channelId")) ?? undefined;
-    const result = await importFromFriendsTable(db, { channelId });
-    return c.json(result);
-  });
+  app.post("/import-from-friends", async (c) =>
+    runD1Mutation(c, async () => {
+      const db = c.get("rawDb") ?? getDb();
+      await ensureFriendCircleTables(db);
+      const channelId = parseOptionalInt(c.req.query("channelId")) ?? undefined;
+      return c.json(await importFromFriendsTable(db, { channelId }));
+    }),
+  );
 
   return app;
 }

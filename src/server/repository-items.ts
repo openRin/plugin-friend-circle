@@ -2,130 +2,14 @@ import type { RinD1Database } from "@openrin/contracts";
 import {
   DEFAULT_CHANNEL_ID,
   type FriendCircleItemDTO,
-  type FriendCircleItemStatus,
-  type FriendCircleModerationMode,
-  MAX_BLOCKED_TOMBSTONES_PER_SOURCE,
-  MAX_ITEMS_PER_SOURCE,
   type PaginatedResult,
-  type ParsedFeedItem,
   RANDOM_POOL_WINDOW,
 } from "../lib/types.ts";
 import { sanitizeHttpUrl } from "../lib/url-guard.ts";
 import { mapAdminItemRow } from "./repository-moderation.ts";
 
 export { listAdminItems, updateItemStatuses } from "./repository-moderation.ts";
-
-export async function persistSourceSyncSuccess(
-  db: RinD1Database,
-  sourceId: number,
-  items: readonly ParsedFeedItem[],
-  nowIso = new Date().toISOString(),
-  maxItemsPerSource = MAX_ITEMS_PER_SOURCE,
-  moderationMode: FriendCircleModerationMode = "auto",
-): Promise<number> {
-  const initialStatus: FriendCircleItemStatus =
-    moderationMode === "review" ? "pending" : "approved";
-  const stmts = items.map((item) =>
-    db
-      .prepare(
-        `INSERT INTO friend_circle_items (
-          source_id, guid, title, link, summary, author, status, meta_json, published_at, fetched_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT (source_id, guid) DO UPDATE SET
-          title = excluded.title,
-          link = excluded.link,
-          summary = excluded.summary,
-          author = excluded.author,
-          meta_json = excluded.meta_json,
-          published_at = excluded.published_at,
-          fetched_at = excluded.fetched_at`,
-      )
-      .bind(
-        sourceId,
-        item.guid,
-        item.title,
-        item.link,
-        item.summary,
-        item.author,
-        initialStatus,
-        item.meta ? JSON.stringify(item.meta) : "",
-        item.publishedAt,
-        nowIso,
-      ),
-  );
-
-  // Keep blocked tombstones intact while pruning non-blocked items past retention limit.
-  stmts.push(
-    db
-      .prepare(
-        `DELETE FROM friend_circle_items
-         WHERE source_id = ?
-           AND status != 'blocked'
-           AND id NOT IN (
-             SELECT id FROM friend_circle_items
-             WHERE source_id = ? AND status != 'blocked'
-             ORDER BY published_at DESC, id DESC
-             LIMIT ?
-           )`,
-      )
-      .bind(sourceId, sourceId, maxItemsPerSource),
-  );
-
-  // Bound blocked tombstones separately so storage stays strictly bounded.
-  stmts.push(
-    db
-      .prepare(
-        `DELETE FROM friend_circle_items
-         WHERE source_id = ?
-           AND status = 'blocked'
-           AND id NOT IN (
-             SELECT id FROM friend_circle_items
-             WHERE source_id = ? AND status = 'blocked'
-             ORDER BY fetched_at DESC, id DESC
-             LIMIT ?
-           )`,
-      )
-      .bind(sourceId, sourceId, MAX_BLOCKED_TOMBSTONES_PER_SOURCE),
-  );
-
-  stmts.push(
-    db
-      .prepare(
-        `UPDATE friend_circle_sources
-         SET last_status = 'ok',
-             last_error = '',
-             last_fetched_at = ?,
-             item_count = (SELECT COUNT(*) FROM friend_circle_items WHERE source_id = ? AND status = 'approved'),
-             updated_at = ?
-         WHERE id = ?`,
-      )
-      .bind(nowIso, sourceId, nowIso, sourceId),
-  );
-
-  await db.batch(stmts);
-  const updated = await db
-    .prepare("SELECT item_count FROM friend_circle_sources WHERE id = ? LIMIT 1")
-    .bind(sourceId)
-    .first<{ item_count: number }>();
-  return Number(updated?.item_count ?? 0);
-}
-
-export async function persistSourceSyncError(
-  db: RinD1Database,
-  sourceId: number,
-  errorMessage: string,
-  nowIso = new Date().toISOString(),
-): Promise<void> {
-  const safeError = errorMessage.trim().slice(0, 400) || "Unknown fetch error";
-  await db
-    .prepare(
-      `UPDATE friend_circle_sources
-       SET last_status = 'error', last_error = ?, last_fetched_at = ?, updated_at = ?
-       WHERE id = ?`,
-    )
-    .bind(safeError, nowIso, nowIso, sourceId)
-    .run();
-}
+export { persistSourceSyncError, persistSourceSyncSuccess } from "./repository-sync.ts";
 
 export async function listPublicChannelItems(
   db: RinD1Database,

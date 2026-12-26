@@ -98,20 +98,13 @@ function renderProductCard(
     >
       <Column gap={3} class="rin-circle-product-inner">
         <Row align="start" gap={3} class="rin-circle-product-head">
-          <a
-            href={safeLink}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="rin-circle-product-icon-wrap"
-            tabindex="-1"
-            aria-label={item.title}
-          >
+          <div class="rin-circle-product-icon-wrap" aria-hidden="true">
             {safeIcon ? (
               <img src={safeIcon} alt="" loading="lazy" class="rin-circle-product-icon" />
             ) : (
               <Avatar src={null} name={item.title} alt={item.title} size="md" />
             )}
-          </a>
+          </div>
           <Column gap={1} class="rin-circle-product-title-col">
             <Row align="center" gap={2} wrap class="rin-circle-product-title-row">
               <a

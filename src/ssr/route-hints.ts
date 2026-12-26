@@ -1,7 +1,11 @@
 import {
+  DEFAULT_CHANNEL_ID,
+  DEFAULT_CHANNEL_ROUTE_PATH,
+  DEFAULT_CHANNEL_SLUG,
   FRIEND_CIRCLE_ROUTES_SETTING_KEY,
   FRIEND_CIRCLE_SHOWCASE_SETTING_KEY,
   type FriendCircleShowcaseChannelEntry,
+  PUBLIC_PAGE_SIZE,
 } from "../lib/types.ts";
 
 function readPublicSetting(
@@ -66,4 +70,49 @@ export function isRouteAllowedByHint(
   const routeMap = readRouteMap(preloadedSite, site);
   if (!routeMap) return true;
   return Object.hasOwn(routeMap, routePath);
+}
+
+export function createRandomRedirectResponse(location: string) {
+  return {
+    data: null,
+    rawResponse: {
+      body: "",
+      contentType: "text/plain; charset=utf-8",
+      status: 302,
+      cacheControl: "no-store",
+      headers: { Location: location },
+    },
+  };
+}
+
+export function createEmptyCircleFallback(page: number) {
+  return {
+    channel: {
+      id: DEFAULT_CHANNEL_ID,
+      slug: DEFAULT_CHANNEL_SLUG,
+      routePath: DEFAULT_CHANNEL_ROUTE_PATH,
+      title: "友链朋友圈",
+      layout: "article" as const,
+      columns: 1 as const,
+      cardTemplate: "",
+      mountShowcaseSlot: false,
+      showInNav: true,
+      enabled: true,
+      sortOrder: 0,
+      sourceCount: 0,
+      itemCount: 0,
+      pendingCount: 0,
+      createdAt: "",
+      updatedAt: "",
+    },
+    feed: {
+      items: [],
+      total: 0,
+      page,
+      pageSize: PUBLIC_PAGE_SIZE,
+      enabledSourceCount: 0,
+      totalAllItems: 0,
+    },
+    sources: [],
+  };
 }

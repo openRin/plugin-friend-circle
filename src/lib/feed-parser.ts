@@ -10,6 +10,8 @@ import {
 } from "./types.ts";
 import { sanitizeHttpUrl } from "./url-guard.ts";
 
+const MAX_STRIP_INPUT_CHARS = 32_768;
+
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   amp: "&",
   lt: "<",
@@ -29,14 +31,9 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
 
 export function decodeHtmlEntities(input: string): string {
   return input.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (full, entity: string) => {
-    if (entity.startsWith("#x") || entity.startsWith("#X")) {
-      const code = parseInt(entity.slice(2), 16);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : full;
-    }
     if (entity.startsWith("#")) {
-      const code = parseInt(entity.slice(1), 10);
+      const isHex = entity[1] === "x" || entity[1] === "X";
+      const code = parseInt(entity.slice(isHex ? 2 : 1), isHex ? 16 : 10);
       return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
         ? String.fromCodePoint(code)
         : full;
@@ -52,21 +49,23 @@ function unwrapCdata(input: string): string {
 }
 
 function stripTagsToText(input: string, maxLength = MAX_SUMMARY_LENGTH): string {
-  const decodedFirst = decodeHtmlEntities(unwrapCdata(input));
+  const unwrapped = unwrapCdata(input).replace(/^\s*<!\[CDATA\[/, "");
+  const wasTruncated = unwrapped.length > MAX_STRIP_INPUT_CHARS;
+  const bounded = wasTruncated ? unwrapped.slice(0, MAX_STRIP_INPUT_CHARS) : unwrapped;
+  const decodedFirst = decodeHtmlEntities(bounded);
   const withoutBlocks = decodedFirst
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, " ");
-  const collapsed = decodeHtmlEntities(withoutBlocks.replace(/<[^>]+>/g, " "))
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/<script[\s\S]*?(?:<\/script>|$)/gi, " ")
+    .replace(/<style[\s\S]*?(?:<\/style>|$)/gi, " ")
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, " ");
+  const withoutTags = withoutBlocks.replace(/<\/?[a-zA-Z!?][^>]*>/g, " ");
+  const trimmedTags = wasTruncated ? withoutTags.replace(/<[a-zA-Z/!?][^>]*$/, " ") : withoutTags;
+  const collapsed = decodeHtmlEntities(trimmedTags).replace(/\s+/g, " ").trim();
   if (collapsed.length <= maxLength) return collapsed;
   return `${collapsed.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`;
 }
 
 function normalizeIsoDate(raw: string | undefined | null, fallbackIso: string): string {
-  if (!raw) return fallbackIso;
-  const cleaned = unwrapCdata(raw).trim();
+  const cleaned = raw ? unwrapCdata(raw).trim() : "";
   if (!cleaned) return fallbackIso;
   const ms = Date.parse(cleaned);
   return Number.isNaN(ms) ? fallbackIso : new Date(ms).toISOString();
@@ -94,20 +93,15 @@ function extractXmlAttribute(tag: string, name: string): string {
 }
 
 function extractAtomLink(block: string): string {
-  const linkTags = block.match(/<link\b[^>]*>/gi) ?? [];
-  let alternate = "";
   let fallback = "";
-  for (const tag of linkTags) {
+  for (const tag of block.match(/<link\b[^>]*>/gi) ?? []) {
     const href = extractXmlAttribute(tag, "href").trim();
     if (!href) continue;
     const rel = extractXmlAttribute(tag, "rel").trim().toLowerCase();
+    if (!rel || rel === "alternate") return href;
     if (!fallback) fallback = href;
-    if (!rel || rel === "alternate") {
-      alternate = href;
-      break;
-    }
   }
-  return alternate || fallback || unwrapCdata(extractTagContent(block, ["link"]));
+  return fallback || unwrapCdata(extractTagContent(block, ["link"]));
 }
 
 function extractAtomAuthor(block: string): string {
@@ -116,7 +110,7 @@ function extractAtomAuthor(block: string): string {
   return stripTagsToText(extractTagContent(authorBlock, ["name"]) || authorBlock, 100);
 }
 
-function finalizeItems(items: ParsedFeedItem[]): ParsedFeedItem[] {
+export function finalizeFeedItems(items: ParsedFeedItem[]): ParsedFeedItem[] {
   return items
     .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
     .slice(0, MAX_ITEMS_PER_FETCH);
@@ -130,50 +124,37 @@ function extractProductMeta(
     entry._openrin_product && typeof entry._openrin_product === "object"
       ? (entry._openrin_product as Record<string, unknown>)
       : null;
-
   const fallbackImage =
-    typeof entry.image === "string"
-      ? sanitizeHttpUrl(entry.image, baseUrl)
-      : typeof entry.banner_image === "string"
-        ? sanitizeHttpUrl(entry.banner_image, baseUrl)
-        : null;
-
-  if (!rawProd) {
-    return fallbackImage ? { icon: fallbackImage } : null;
-  }
+    sanitizeHttpUrl(strOr(entry.image), baseUrl) ??
+    sanitizeHttpUrl(strOr(entry.banner_image), baseUrl);
+  if (!rawProd) return fallbackImage ? { icon: fallbackImage } : null;
 
   const meta: OpenRinProductMeta = {};
-  if (typeof rawProd.tagline === "string") {
-    const cleaned = stripTagsToText(rawProd.tagline, 180);
-    if (cleaned) meta.tagline = cleaned;
-  }
-  if (typeof rawProd.version === "string") {
-    const cleaned = stripTagsToText(rawProd.version, 48);
-    if (cleaned) meta.version = cleaned;
-  }
-  const iconCandidate =
-    typeof rawProd.icon === "string" ? sanitizeHttpUrl(rawProd.icon, baseUrl) : null;
-  if (iconCandidate) meta.icon = iconCandidate;
-  else if (fallbackImage) meta.icon = fallbackImage;
+  const tagline = stripTagsToText(strOr(rawProd.tagline), 180);
+  if (tagline) meta.tagline = tagline;
+  const version = stripTagsToText(strOr(rawProd.version), 48);
+  if (version) meta.version = version;
+  const icon = sanitizeHttpUrl(strOr(rawProd.icon), baseUrl) ?? fallbackImage;
+  if (icon) meta.icon = icon;
 
   if (Array.isArray(rawProd.platforms)) {
     const platforms: ProductPlatformLink[] = [];
     for (const rawLink of rawProd.platforms) {
-      if (platforms.length >= MAX_PLATFORM_LINKS) break;
-      if (!rawLink || typeof rawLink !== "object") continue;
+      if (platforms.length >= MAX_PLATFORM_LINKS || !rawLink || typeof rawLink !== "object") {
+        continue;
+      }
       const p = rawLink as Record<string, unknown>;
       const os = normalizePlatformOs(p.os);
-      const url = typeof p.url === "string" ? sanitizeHttpUrl(p.url, baseUrl) : null;
+      const url = sanitizeHttpUrl(strOr(p.url), baseUrl);
       if (!os || !url) continue;
-      const label =
-        typeof p.label === "string" && stripTagsToText(p.label, 32)
-          ? stripTagsToText(p.label, 32)
-          : DEFAULT_PLATFORM_LABELS[os];
-      platforms.push({ os, label, url });
+      platforms.push({
+        os,
+        label: stripTagsToText(strOr(p.label), 32) || DEFAULT_PLATFORM_LABELS[os],
+        url,
+      });
     }
     if (platforms.length > 0) meta.platforms = platforms;
   }
-
   return meta.tagline || meta.version || meta.icon || meta.platforms?.length ? meta : null;
 }
 
@@ -223,51 +204,65 @@ function parseJsonFeed(text: string, baseUrl: string, nowIso: string): ParsedFee
       meta: extractProductMeta(entry, baseUrl),
     });
   }
-  return { format: "json", items: finalizeItems(items) };
+  return { format: "json", items: finalizeFeedItems(items) };
+}
+
+export function parseRssItem(
+  block: string,
+  baseUrl: string,
+  nowIso: string,
+): ParsedFeedItem | null {
+  const rawLink = decodeHtmlEntities(unwrapCdata(extractTagContent(block, ["link"])));
+  const link = sanitizeHttpUrl(rawLink, baseUrl);
+  if (!link) return null;
+  const rawGuid = decodeHtmlEntities(unwrapCdata(extractTagContent(block, ["guid"])));
+  return {
+    guid: (rawGuid || link).slice(0, 500),
+    title: stripTagsToText(extractTagContent(block, ["title"]), 200) || link,
+    link,
+    summary: stripTagsToText(
+      extractTagContent(block, ["description", "content:encoded", "summary"]),
+    ),
+    author: stripTagsToText(extractTagContent(block, ["dc:creator", "author"]), 100),
+    publishedAt: normalizeIsoDate(
+      extractTagContent(block, ["pubDate", "dc:date", "published", "updated"]),
+      nowIso,
+    ),
+    meta: null,
+  };
 }
 
 function parseRssFeed(xml: string, baseUrl: string, nowIso: string): ParsedFeedResult {
-  const items: ParsedFeedItem[] = [];
-  for (const block of extractAllBlocks(xml, "item")) {
-    const rawLink = decodeHtmlEntities(unwrapCdata(extractTagContent(block, ["link"])));
-    const link = sanitizeHttpUrl(rawLink, baseUrl);
-    if (!link) continue;
-    const rawGuid = decodeHtmlEntities(unwrapCdata(extractTagContent(block, ["guid"])));
-    items.push({
-      guid: (rawGuid || link).slice(0, 500),
-      title: stripTagsToText(extractTagContent(block, ["title"]), 200) || link,
-      link,
-      summary: stripTagsToText(
-        extractTagContent(block, ["description", "content:encoded", "summary"]),
-      ),
-      author: stripTagsToText(extractTagContent(block, ["dc:creator", "author"]), 100),
-      publishedAt: normalizeIsoDate(
-        extractTagContent(block, ["pubDate", "dc:date", "published", "updated"]),
-        nowIso,
-      ),
-      meta: null,
-    });
-  }
-  return { format: "rss", items: finalizeItems(items) };
+  const items = extractAllBlocks(xml, "item").flatMap(
+    (b) => parseRssItem(b, baseUrl, nowIso) ?? [],
+  );
+  return { format: "rss", items: finalizeFeedItems(items) };
+}
+
+export function parseAtomEntry(
+  block: string,
+  baseUrl: string,
+  nowIso: string,
+): ParsedFeedItem | null {
+  const link = sanitizeHttpUrl(extractAtomLink(block), baseUrl);
+  if (!link) return null;
+  const rawGuid = decodeHtmlEntities(unwrapCdata(extractTagContent(block, ["id"])));
+  return {
+    guid: (rawGuid || link).slice(0, 500),
+    title: stripTagsToText(extractTagContent(block, ["title"]), 200) || link,
+    link,
+    summary: stripTagsToText(extractTagContent(block, ["summary", "content"])),
+    author: extractAtomAuthor(block),
+    publishedAt: normalizeIsoDate(extractTagContent(block, ["published", "updated"]), nowIso),
+    meta: null,
+  };
 }
 
 function parseAtomFeed(xml: string, baseUrl: string, nowIso: string): ParsedFeedResult {
-  const items: ParsedFeedItem[] = [];
-  for (const block of extractAllBlocks(xml, "entry")) {
-    const link = sanitizeHttpUrl(extractAtomLink(block), baseUrl);
-    if (!link) continue;
-    const rawGuid = decodeHtmlEntities(unwrapCdata(extractTagContent(block, ["id"])));
-    items.push({
-      guid: (rawGuid || link).slice(0, 500),
-      title: stripTagsToText(extractTagContent(block, ["title"]), 200) || link,
-      link,
-      summary: stripTagsToText(extractTagContent(block, ["summary", "content"])),
-      author: extractAtomAuthor(block),
-      publishedAt: normalizeIsoDate(extractTagContent(block, ["published", "updated"]), nowIso),
-      meta: null,
-    });
-  }
-  return { format: "atom", items: finalizeItems(items) };
+  const items = extractAllBlocks(xml, "entry").flatMap(
+    (b) => parseAtomEntry(b, baseUrl, nowIso) ?? [],
+  );
+  return { format: "atom", items: finalizeFeedItems(items) };
 }
 
 export function parseFeed(
@@ -282,16 +277,10 @@ export function parseFeed(
     if (jsonFeed) return jsonFeed;
     throw new Error("Invalid JSON Feed document");
   }
-  if (/<entry(?:\s|>)/i.test(trimmed) && !/<item(?:\s|>)/i.test(trimmed)) {
-    return parseAtomFeed(trimmed, baseUrl, nowIso);
-  }
-  if (
-    /<item(?:\s|>)/i.test(trimmed) ||
-    /<rss(?:\s|>)/i.test(trimmed) ||
-    /<channel(?:\s|>)/i.test(trimmed)
-  ) {
+  const hasItem = /<item(?:\s|>)/i.test(trimmed);
+  if (/<entry(?:\s|>)/i.test(trimmed) && !hasItem) return parseAtomFeed(trimmed, baseUrl, nowIso);
+  if (hasItem || /<(?:rss|channel)(?:\s|>)/i.test(trimmed))
     return parseRssFeed(trimmed, baseUrl, nowIso);
-  }
   if (/<feed(?:\s|>)/i.test(trimmed)) return parseAtomFeed(trimmed, baseUrl, nowIso);
   throw new Error("Unsupported feed format");
 }

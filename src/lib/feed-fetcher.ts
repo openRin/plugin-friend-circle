@@ -1,52 +1,176 @@
-import { parseFeed } from "./feed-parser.ts";
-import { FETCH_TIMEOUT_MS, MAX_FEED_BYTES, type ParsedFeedResult } from "./types.ts";
+import { finalizeFeedItems, parseAtomEntry, parseFeed, parseRssItem } from "./feed-parser.ts";
+import {
+  createXmlBlockScanner,
+  detectXmlStreamFormat,
+  type XmlBlockScanner,
+  type XmlStreamFormat,
+} from "./feed-stream.ts";
+import {
+  FETCH_TIMEOUT_MS,
+  MAX_FEED_BYTES,
+  MAX_ITEMS_PER_FETCH,
+  MAX_XML_STREAM_BYTES,
+  type ParsedFeedItem,
+  type ParsedFeedResult,
+} from "./types.ts";
 import { validateExternalFeedUrl } from "./url-guard.ts";
 
 const MAX_REDIRECTS = 3;
 const FEED_ACCEPT =
   "application/feed+json, application/json, application/atom+xml, application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.1";
+const JSON_CONTENT_TYPE_RE = /\bapplication\/(?:feed\+)?json\b|\+json\b/i;
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
-async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
+interface XmlStreamState {
+  format: XmlStreamFormat;
+  scanner: XmlBlockScanner;
+  items: ParsedFeedItem[];
+}
+
+function isJsonContentType(contentType: string | null): boolean {
+  return contentType !== null && JSON_CONTENT_TYPE_RE.test(contentType);
+}
+
+function pushXmlChunk(
+  state: XmlStreamState,
+  chunk: string,
+  baseUrl: string,
+  nowIso: string,
+): boolean {
+  const blocks = state.scanner.push(chunk);
+  const parseItem = state.format === "rss" ? parseRssItem : parseAtomEntry;
+  for (const block of blocks) {
+    const item = parseItem(block, baseUrl, nowIso);
+    if (item) {
+      state.items.push(item);
+      if (state.items.length >= MAX_ITEMS_PER_FETCH) return true;
+    }
+  }
+  return false;
+}
+
+async function readAndParseFeedResponse(
+  response: Response,
+  baseUrl: string,
+  nowIso: string,
+  maxBytes: number,
+  maxStreamBytes: number,
+): Promise<ParsedFeedResult> {
   const contentLength = Number(response.headers.get("content-length") ?? "0");
-  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+  if (
+    isJsonContentType(response.headers.get("content-type")) &&
+    Number.isFinite(contentLength) &&
+    contentLength > maxBytes
+  ) {
+    await response.body?.cancel().catch(() => {});
     throw new Error(`Feed exceeds maximum allowed size (${maxBytes} bytes)`);
   }
+
   if (!response.body) {
     const text = await response.text();
-    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+    const withinMaxBytes =
+      text.length <= maxBytes && new TextEncoder().encode(text).byteLength <= maxBytes;
+    if (withinMaxBytes) {
+      return parseFeed(text, baseUrl, nowIso);
+    }
+    const format = detectXmlStreamFormat(text);
+    if (!format) {
       throw new Error(`Feed exceeds maximum allowed size (${maxBytes} bytes)`);
     }
-    return text;
+    const wasTruncated = text.length > maxStreamBytes;
+    const sample = wasTruncated ? text.slice(0, maxStreamBytes) : text;
+    const state: XmlStreamState = {
+      format,
+      scanner: createXmlBlockScanner(format === "rss" ? "item" : "entry"),
+      items: [],
+    };
+    pushXmlChunk(state, sample, baseUrl, nowIso);
+    if (state.items.length > 0) {
+      return { format: state.format, items: finalizeFeedItems(state.items) };
+    }
+    if (wasTruncated) {
+      throw new Error(`Feed exceeds maximum allowed size (${maxStreamBytes} bytes)`);
+    }
+    return { format: state.format, items: [] };
   }
 
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
+  const decoder = new TextDecoder("utf-8", { fatal: false });
+  const prefixParts: string[] = [];
+  let totalBytes = 0;
+  let streamDone = false;
+  let xmlState: XmlStreamState | null = null;
+  let stoppedEarly = false;
+
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => {});
-        throw new Error(`Feed exceeds maximum allowed size (${maxBytes} bytes)`);
+      if (done) {
+        streamDone = true;
+        break;
       }
-      chunks.push(value);
+      if (!value || value.byteLength === 0) continue;
+
+      const remaining = maxStreamBytes - totalBytes;
+      const hitStreamCap = value.byteLength > remaining;
+      const chunk = hitStreamCap ? value.subarray(0, remaining) : value;
+      totalBytes += chunk.byteLength;
+
+      const decoded = decoder.decode(chunk, { stream: true });
+
+      if (!xmlState) {
+        prefixParts.push(decoded);
+        if (totalBytes > maxBytes || hitStreamCap) {
+          const prefix = prefixParts.join("");
+          prefixParts.length = 0;
+          const format = detectXmlStreamFormat(prefix);
+          if (!format) {
+            await reader.cancel().catch(() => {});
+            throw new Error(`Feed exceeds maximum allowed size (${maxBytes} bytes)`);
+          }
+          xmlState = {
+            format,
+            scanner: createXmlBlockScanner(format === "rss" ? "item" : "entry"),
+            items: [],
+          };
+          const reachedMaxItems = pushXmlChunk(xmlState, prefix, baseUrl, nowIso);
+          if (reachedMaxItems || hitStreamCap || totalBytes >= maxStreamBytes) {
+            stoppedEarly = true;
+            await reader.cancel().catch(() => {});
+            break;
+          }
+        }
+      } else {
+        const reachedMaxItems = pushXmlChunk(xmlState, decoded, baseUrl, nowIso);
+        if (reachedMaxItems || hitStreamCap || totalBytes >= maxStreamBytes) {
+          stoppedEarly = true;
+          await reader.cancel().catch(() => {});
+          break;
+        }
+      }
     }
   } finally {
     reader.releaseLock();
   }
 
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
+  if (!xmlState) {
+    prefixParts.push(decoder.decode());
+    return parseFeed(prefixParts.join(""), baseUrl, nowIso);
   }
-  return new TextDecoder("utf-8", { fatal: false }).decode(merged);
+
+  if (streamDone && !stoppedEarly && xmlState.items.length < MAX_ITEMS_PER_FETCH) {
+    const tail = decoder.decode();
+    if (tail) pushXmlChunk(xmlState, tail, baseUrl, nowIso);
+  }
+
+  if (xmlState.items.length > 0) {
+    return { format: xmlState.format, items: finalizeFeedItems(xmlState.items) };
+  }
+  if (!streamDone) {
+    throw new Error(`Feed exceeds maximum allowed size (${maxStreamBytes} bytes)`);
+  }
+  return { format: xmlState.format, items: [] };
 }
 
 export async function fetchAndParseFeed(
@@ -54,12 +178,14 @@ export async function fetchAndParseFeed(
   options?: {
     fetchImpl?: FetchLike;
     maxBytes?: number;
+    maxStreamBytes?: number;
     timeoutMs?: number;
     nowIso?: string;
   },
 ): Promise<ParsedFeedResult & { finalUrl: string }> {
   const fetchImpl = options?.fetchImpl ?? fetch;
   const maxBytes = options?.maxBytes ?? MAX_FEED_BYTES;
+  const maxStreamBytes = Math.max(maxBytes, options?.maxStreamBytes ?? MAX_XML_STREAM_BYTES);
   const timeoutMs = options?.timeoutMs ?? FETCH_TIMEOUT_MS;
   const nowIso = options?.nowIso ?? new Date().toISOString();
 
@@ -111,8 +237,13 @@ export async function fetchAndParseFeed(
       throw new Error(`Feed returned HTTP ${response.status}`);
     }
 
-    const body = await readBoundedText(response, maxBytes);
-    const parsed = parseFeed(body, currentUrl, nowIso);
+    const parsed = await readAndParseFeedResponse(
+      response,
+      currentUrl,
+      nowIso,
+      maxBytes,
+      maxStreamBytes,
+    );
     return { ...parsed, finalUrl: currentUrl };
   }
 

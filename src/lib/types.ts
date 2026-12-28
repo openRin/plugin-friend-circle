@@ -31,6 +31,7 @@ export const DEFAULT_CHANNEL_SLUG = "circle";
 export const DEFAULT_CHANNEL_ROUTE_PATH = "/circle";
 
 export const MAX_FEED_BYTES = 512 * 1024;
+export const MAX_XML_STREAM_BYTES = 4 * 1024 * 1024;
 export const FETCH_TIMEOUT_MS = 8000;
 export const MAX_SUMMARY_LENGTH = 240;
 export const MAX_ITEMS_PER_FETCH = 20;

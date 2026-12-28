@@ -8,7 +8,7 @@
 - **产品卡片协议（`_openrin_product`）**：原生解析 JSON Feed 1.1 扩展字段 `tagline`、`version`、`icon` 与多平台下载按钮（`ios` / `android` / `macos` / `windows` / `linux` / `web` / `github` / `direct`），采用真实矢量平台图标；普通 RSS/Atom 订阅源自动优雅降级。
 - **先审后发与屏蔽墓碑**：每个订阅源支持独立配置入库策略（自动通过 / 先审后发）与置顶排序；屏蔽条目保留 `blocked` 墓碑（单源上限 200 条），后续重新同步与容量清理均不会重新放行。
 - **零查询 404 防护与解耦插槽**：频道路由映射与 Showcase 挂载列表同步写入 `site_settings` 公开键（`friend_circle.routes` / `friend_circle.showcase_channels`），未知路径直接 0 次 D1 查询返回 `null`；通过 `showcase:after-content` 插槽按需嵌入，不耦合 `plugin-showcase`。
-- **Workers Free Tier 友好与安全防护**：基于队列（`friend-circle:fetch-feed`）与 Cron 分散拉取（8 秒 / 512 KiB 上限），严格校验 `http:` / `https:` 链接并拦截私网 IP 与重定向 SSRF。
+- **Workers Free Tier 友好与安全防护**：基于队列（`friend-circle:fetch-feed`）与 Cron 分散拉取（8 秒超时；完整读取与 JSON Feed 上限 512 KiB，超大 RSS/Atom 支持流式前缀早停解析，凑齐 20 条或达 4 MiB 即取消连接，需按最新在前排序），严格校验 `http:` / `https:` 链接并拦截私网 IP 与重定向 SSRF。
 - **四语言与 AI 生态集成**：内置 `en` / `zh-CN` / `zh-TW` / `ja` 四语言界面，并向 MCP 服务注册 `list_friend_circle` 与 `moderate_friend_circle_items` 工具。
 
 ## 界面预览

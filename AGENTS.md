@@ -10,7 +10,7 @@ Official standalone OpenRin plugin (`openRin/plugin-friend-circle`) for aggregat
 
 ## Conventions & Guardrails
 
-- **Workers Free Tier**: No `waitUntil`, no Node-only APIs in `src/`, no heavy XML libraries. Feed fetching uses `AbortSignal.timeout(8000)` and caps body reads at 512 KiB (`MAX_FEED_BYTES`).
+- **Workers Free Tier**: No `waitUntil`, no Node-only APIs in `src/`, no heavy XML libraries. Feed fetching uses `AbortSignal.timeout(8000)`, caps full reads & JSON Feeds at 512 KiB (`MAX_FEED_BYTES`), and stream-parses oversized RSS/Atom feeds up to 20 items / 4 MiB (`MAX_XML_STREAM_BYTES`) before cancelling the stream.
 - **SSRF & Link Safety**: Reject non-`http:`/`https:` URLs, `localhost`, `.local`, and private IP literals (`127.*`, `10.*`, `192.168.*`, `172.16-31.*`, `169.254.*`, `::1`, `0.0.0.0`).
 - **Bounded Storage**: Keep at most 20 parsed items per fetch and prune D1 to at most 30 items per source (`UNIQUE (source_id, guid)`).
 - **Queue & Cron**: Cron only enqueues enabled sources (max 50 per batch) into `friend-circle:fetch-feed`; each queue message refreshes a single source.

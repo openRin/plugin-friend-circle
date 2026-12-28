@@ -8,7 +8,7 @@
 - **Product card protocol (`_openrin_product`)**: Parses JSON Feed 1.1 `tagline`, `version`, `icon`, and multi-platform download pills (`ios`, `android`, `macos`, `windows`, `linux`, `web`, `github`, `direct`) using verified vector icons, degrading gracefully for standard RSS/Atom feeds.
 - **Pre-moderation & block tombstones**: Configure `auto` or `review` mode and `pinned` ordering per source. Blocked items remain as `blocked` tombstones (capped at 200 per source) so future syncs and retention pruning never resurrect them.
 - **Zero-D1 404 guard & decoupled slot**: Syncs public route mappings to `site_settings` (`friend_circle.routes` and `friend_circle.showcase_channels`) so unknown paths return `null` with 0 D1 queries, and mounts into `showcase:after-content` without importing `plugin-showcase`.
-- **Workers Free Tier friendly & SSRF-safe**: Queue/Cron fan-out (`friend-circle:fetch-feed`), 8s timeout, 512 KiB cap, and strict `http:` / `https:` + private-IP/redirect SSRF blocking.
+- **Workers Free Tier friendly & SSRF-safe**: Queue/Cron fan-out (`friend-circle:fetch-feed`), 8s timeout, 512 KiB cap for full reads and JSON Feeds, streaming prefix scan for oversized RSS/Atom feeds (stops after 20 items or 4 MiB, newest-first prefix), and strict `http:` / `https:` + private-IP/redirect SSRF blocking.
 - **4-locale i18n & MCP ready**: Ships `en`, `zh-CN`, `zh-TW`, and `ja` dictionaries and registers `list_friend_circle` and `moderate_friend_circle_items`.
 
 ## Preview

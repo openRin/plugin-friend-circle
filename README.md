@@ -5,7 +5,7 @@ Official standalone OpenRin plugin that aggregates neighbor blogs' RSS 2.0, Atom
 ## Features
 
 - Zero-dependency Workers-native feed parser supporting RSS 2.0, Atom, and JSON Feed 1.0/1.1.
-- SSRF-safe bounded fetcher (`AbortSignal.timeout(8000)`, 512 KiB read cap, blocks localhost/private IPs).
+- SSRF-safe bounded fetcher (`AbortSignal.timeout(8000)`, 512 KiB full-read/JSON cap, streaming RSS/Atom prefix scan up to 20 items / 4 MiB, blocks localhost/private IPs).
 - Queue fan-out (`friend-circle:fetch-feed`) + cron scheduler so every refresh stays well within Workers Free Tier limits.
 - Public themed `/circle` timeline (source filter chips + pagination) and `/circle/random` HTTP 302 redirect.
 - Vue 3 Admin console (`/admin/circle`) with source CRUD, search, pagination, one-click sync, and safe import from the `friends` table.

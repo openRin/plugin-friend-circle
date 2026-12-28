@@ -41,7 +41,7 @@ export const friendCircleAdmin = {
     feedUrlLabel: "订阅地址",
     feedUrlPlaceholder: "https://alice.example/feed.xml",
     avatarUrlLabel: "头像地址（可选）",
-    avatarUrlPlaceholder: "https://alice.example/avatar.png",
+    avatarUrlPlaceholder: "https://alice.example/avatar.png 或 /blob/...",
     enabledLabel: "启用定时同步",
     syncOnSaveLabel: "添加后立即拉取一次",
     cancel: "取消",

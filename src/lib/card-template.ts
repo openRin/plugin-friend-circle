@@ -1,7 +1,7 @@
 import { escapeHtml } from "@openrin/jsx";
 import { sanitizeRenderedHtml } from "@openrin/markdown/edge";
 import type { FriendCircleItemDTO } from "./types.ts";
-import { sanitizeHttpUrl } from "./url-guard.ts";
+import { sanitizeAvatarUrl, sanitizeHttpUrl } from "./url-guard.ts";
 
 function formatDate(iso: string): string {
   const ms = Date.parse(iso);
@@ -33,8 +33,8 @@ export async function renderSafeCardTemplate(
   item: FriendCircleItemDTO,
 ): Promise<string> {
   const safeLink = sanitizeHttpUrl(item.link) ?? "";
-  const safeIcon = item.meta?.icon ? (sanitizeHttpUrl(item.meta.icon) ?? "") : "";
-  const safeAvatar = item.sourceAvatarUrl ? (sanitizeHttpUrl(item.sourceAvatarUrl) ?? "") : "";
+  const safeIcon = item.meta?.icon ? (sanitizeAvatarUrl(item.meta.icon) ?? "") : "";
+  const safeAvatar = item.sourceAvatarUrl ? (sanitizeAvatarUrl(item.sourceAvatarUrl) ?? "") : "";
   const rawSummary = item.meta?.tagline || item.summary || "";
 
   const values: Readonly<Record<string, string>> = {

@@ -41,7 +41,7 @@ export const friendCircleAdmin = {
     feedUrlLabel: "Feed URL",
     feedUrlPlaceholder: "https://alice.example/feed.xml",
     avatarUrlLabel: "Avatar URL (optional)",
-    avatarUrlPlaceholder: "https://alice.example/avatar.png",
+    avatarUrlPlaceholder: "https://alice.example/avatar.png or /blob/...",
     enabledLabel: "Enable automatic sync",
     syncOnSaveLabel: "Fetch immediately after adding",
     cancel: "Cancel",

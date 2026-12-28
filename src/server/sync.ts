@@ -9,7 +9,7 @@ import {
   MAX_CRON_SOURCES,
   MAX_ITEMS_PER_SOURCE,
 } from "../lib/types.ts";
-import { sanitizeHttpUrl, validateExternalFeedUrl } from "../lib/url-guard.ts";
+import { sanitizeAvatarUrl, validateExternalFeedUrl } from "../lib/url-guard.ts";
 import {
   isD1ReadOnlyOrQuotaError,
   isMissingFriendCircleSchemaError,
@@ -249,7 +249,7 @@ export async function importFromFriendsTable(
       continue;
     }
 
-    const safeAvatar = row.avatar_url ? (sanitizeHttpUrl(row.avatar_url) ?? "") : "";
+    const safeAvatar = row.avatar_url ? (sanitizeAvatarUrl(row.avatar_url) ?? "") : "";
     try {
       await createSource(
         db,

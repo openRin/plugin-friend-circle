@@ -131,7 +131,7 @@ function handleSubmit(): void {
         />
         <RinInput
           v-model="avatarUrl"
-          type="url"
+          inputmode="url"
           :label="t('friendCircle.avatarUrlLabel')"
           :placeholder="t('friendCircle.avatarUrlPlaceholder')"
         />

@@ -1,6 +1,6 @@
 import { Download, Globe } from "lucide";
 import { PLATFORM_VECTOR_PATHS, type ProductPlatformOs } from "./lib/platform-icons.ts";
-import { sanitizeHttpUrl } from "./lib/sanitize-url.ts";
+import { sanitizeAvatarUrl, sanitizeHttpUrl } from "./lib/sanitize-url.ts";
 import type { FriendCircleItemDTO } from "./lib/types.ts";
 
 export function el<K extends keyof HTMLElementTagNameMap>(
@@ -88,7 +88,7 @@ const makePinnedBadge = (label: string) => el("span", "rin-circle-pinned-badge",
 export function buildArticleCard(item: FriendCircleItemDTO, pinnedLabel: string): HTMLElement {
   const safeLink = sanitizeHttpUrl(item.link) ?? "#";
   const safeSite = sanitizeHttpUrl(item.sourceSiteUrl) ?? safeLink;
-  const safeAvatar = item.sourceAvatarUrl ? sanitizeHttpUrl(item.sourceAvatarUrl) : null;
+  const safeAvatar = item.sourceAvatarUrl ? sanitizeAvatarUrl(item.sourceAvatarUrl) : null;
   const article = el("article", "rin-surface rin-circle-card", undefined, {
     variant: "bordered",
     padding: "md",
@@ -128,7 +128,7 @@ export function buildProductCard(
   const safeLink = sanitizeHttpUrl(item.link) ?? "#";
   const safeSite = sanitizeHttpUrl(item.sourceSiteUrl) ?? safeLink;
   const rawIcon = item.meta?.icon || item.sourceAvatarUrl;
-  const safeIcon = rawIcon ? sanitizeHttpUrl(rawIcon) : null;
+  const safeIcon = rawIcon ? sanitizeAvatarUrl(rawIcon) : null;
   const article = el("article", "rin-surface rin-circle-card rin-circle-product-card", undefined, {
     variant: "bordered",
     padding: "md",
@@ -210,7 +210,7 @@ export function buildProductCard(
 
 export function buildCompactRow(item: FriendCircleItemDTO, pinnedLabel: string): HTMLElement {
   const safeLink = sanitizeHttpUrl(item.link) ?? "#";
-  const safeAvatar = item.sourceAvatarUrl ? sanitizeHttpUrl(item.sourceAvatarUrl) : null;
+  const safeAvatar = item.sourceAvatarUrl ? sanitizeAvatarUrl(item.sourceAvatarUrl) : null;
   const row = el("article", "rin-circle-compact-row");
   const main = makeExtLink(safeLink, "rin-circle-compact-main");
   main.appendChild(makeAvatar(safeAvatar, item.sourceName, "sm"));

@@ -3,7 +3,7 @@ import { raw, type SsrNode } from "@openrin/jsx";
 import { Avatar, Column, Icon, Row, Surface } from "@openrin/ui/ssr";
 import { ExternalLink, Pin } from "lucide";
 import type { FriendCircleChannelLayout, FriendCircleItemDTO } from "../lib/types.ts";
-import { sanitizeHttpUrl } from "../lib/url-guard.ts";
+import { sanitizeAvatarUrl, sanitizeHttpUrl } from "../lib/url-guard.ts";
 import { PlatformIcon } from "./platform-icon.tsx";
 
 function formatDate(iso: string): string {
@@ -48,7 +48,7 @@ function renderPinnedTag(pinned: boolean | undefined, label: string): SsrNode | 
 function renderArticleCard(item: FriendCircleItemDTO, pinnedLabel: string): SsrNode {
   const safeLink = sanitizeHttpUrl(item.link) ?? "#";
   const safeSite = sanitizeHttpUrl(item.sourceSiteUrl) ?? safeLink;
-  const safeAvatar = item.sourceAvatarUrl ? sanitizeHttpUrl(item.sourceAvatarUrl) : null;
+  const safeAvatar = item.sourceAvatarUrl ? sanitizeAvatarUrl(item.sourceAvatarUrl) : null;
 
   return (
     <Surface key={item.id} as="article" variant="bordered" padding="md" class="rin-circle-card">
@@ -83,7 +83,7 @@ function renderProductCard(
   const safeLink = sanitizeHttpUrl(item.link) ?? "#";
   const safeSite = sanitizeHttpUrl(item.sourceSiteUrl) ?? safeLink;
   const rawIcon = item.meta?.icon || item.sourceAvatarUrl;
-  const safeIcon = rawIcon ? sanitizeHttpUrl(rawIcon) : null;
+  const safeIcon = rawIcon ? sanitizeAvatarUrl(rawIcon) : null;
   const tagline = item.meta?.tagline || item.summary || "";
   const version = item.meta?.version ?? "";
   const platforms = (item.meta?.platforms ?? []).filter((p) => sanitizeHttpUrl(p.url) !== null);
@@ -179,7 +179,7 @@ function renderProductCard(
 
 function renderCompactRow(item: FriendCircleItemDTO, pinnedLabel: string): SsrNode {
   const safeLink = sanitizeHttpUrl(item.link) ?? "#";
-  const safeAvatar = item.sourceAvatarUrl ? sanitizeHttpUrl(item.sourceAvatarUrl) : null;
+  const safeAvatar = item.sourceAvatarUrl ? sanitizeAvatarUrl(item.sourceAvatarUrl) : null;
 
   return (
     <article key={item.id} class="rin-circle-compact-row">

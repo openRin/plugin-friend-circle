@@ -12,7 +12,7 @@ import {
   type UpdateSourceInput,
   UpdateSourceSchema,
 } from "../lib/types.ts";
-import { validateExternalFeedUrl } from "../lib/url-guard.ts";
+import { validateExternalFeedUrl, validateSourceAvatarUrl } from "../lib/url-guard.ts";
 import {
   ensureFriendCircleTables,
   isUniqueConstraintError,
@@ -46,7 +46,7 @@ import {
 function parseOptionalAvatarUrl(raw: string | undefined): string {
   const trimmed = raw?.trim() ?? "";
   if (!trimmed) return "";
-  const safe = validateExternalFeedUrl(trimmed);
+  const safe = validateSourceAvatarUrl(trimmed);
   if (!safe) throw new AppError("BAD_REQUEST", 400, "friendCircle.invalidUrl");
   return safe;
 }

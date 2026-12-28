@@ -2,11 +2,21 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import type { RinD1Database, RinD1PreparedStatement } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
+import { renderNode } from "@openrin/jsx";
 import type { ServerEnv } from "@openrin/server";
 import { AppError } from "@openrin/server/errors";
-import { isBlockedHost, sanitizeHttpUrl, validateExternalFeedUrl } from "../lib/url-guard.ts";
+import { renderSafeCardTemplate } from "../lib/card-template.ts";
+import {
+  isBlockedHost,
+  sanitizeAvatarUrl,
+  sanitizeHttpUrl,
+  validateExternalFeedUrl,
+  validateSourceAvatarUrl,
+} from "../lib/url-guard.ts";
 import { ensureFriendCircleTables } from "../migrations.ts";
 import { createFriendCircleRoutes } from "../server/routes.ts";
+import { importFromFriendsTable } from "../server/sync.ts";
+import { renderCircleItems } from "../ssr/circle-cards.tsx";
 
 function createSqliteD1(): { db: RinD1Database; raw: Database } {
   const raw = new Database(":memory:");
@@ -289,6 +299,156 @@ describe("avatarUrl validation on admin source routes", () => {
     );
     expect(clearRes.status).toBe(200);
     expect(((await clearRes.json()) as { item: { avatarUrl: string } }).item.avatarUrl).toBe("");
+
+    raw.close();
+  });
+
+  test("root-relative avatar URLs are accepted across helpers, routes, import, SSR, and card templates", async () => {
+    expect(sanitizeAvatarUrl("/blob/friends/alice.webp")).toBe("/blob/friends/alice.webp");
+    expect(sanitizeAvatarUrl("/images/avatar.png")).toBe("/images/avatar.png");
+    expect(sanitizeAvatarUrl("https://alice.example/a.png")).toBe("https://alice.example/a.png");
+    expect(sanitizeAvatarUrl("//evil.example/a.png")).toBeNull();
+    expect(sanitizeAvatarUrl("/bad\\avatar.png")).toBeNull();
+    expect(sanitizeAvatarUrl("/ava\x00tar.png")).toBeNull();
+    expect(sanitizeAvatarUrl("javascript:alert(1)")).toBeNull();
+    expect(sanitizeHttpUrl("https://alice.example/a\x00.png")).toBeNull();
+
+    expect(validateSourceAvatarUrl("/blob/friends/alice.webp")).toBe("/blob/friends/alice.webp");
+    expect(validateSourceAvatarUrl("/images/avatar.png")).toBe("/images/avatar.png");
+    expect(validateSourceAvatarUrl("//evil.example/a.png")).toBeNull();
+    expect(validateSourceAvatarUrl("/bad\\avatar.png")).toBeNull();
+    expect(validateSourceAvatarUrl("/ava\x00tar.png")).toBeNull();
+    expect(validateSourceAvatarUrl("http://127.0.0.1/a.png")).toBeNull();
+
+    const { db, raw } = createSqliteD1();
+    await ensureFriendCircleTables(db);
+    const app = createAdminTestApp(db);
+
+    for (const avatarUrl of ["/blob/friends/alice.webp", "/images/avatar.png"]) {
+      const res = await app.fetch(
+        new Request("https://site.example/sources", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: `Source ${avatarUrl}`,
+            siteUrl: "https://alice.example",
+            feedUrl: `https://alice.example${avatarUrl}.xml`,
+            avatarUrl,
+          }),
+        }),
+      );
+      expect(res.status).toBe(201);
+      const { item } = (await res.json()) as { item: { id: number; avatarUrl: string } };
+      expect(item.avatarUrl).toBe(avatarUrl);
+
+      for (const method of ["PUT", "PATCH"] as const) {
+        const upd = await app.fetch(
+          new Request(`https://site.example/sources/${item.id}`, {
+            method,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ avatarUrl: "/assets/updated.webp" }),
+          }),
+        );
+        expect(upd.status).toBe(200);
+        expect(((await upd.json()) as { item: { avatarUrl: string } }).item.avatarUrl).toBe(
+          "/assets/updated.webp",
+        );
+      }
+    }
+
+    for (const badAvatar of [
+      "//evil.example/a.png",
+      "/bad\\avatar.png",
+      "/ava\x00tar.png",
+      "not-a-url",
+      "javascript:alert(1)",
+      "http://127.0.0.1/a.png",
+    ]) {
+      const res = await app.fetch(
+        new Request("https://site.example/sources", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: "Bad",
+            siteUrl: "https://bad.example",
+            feedUrl: "https://bad.example/feed.xml",
+            avatarUrl: badAvatar,
+          }),
+        }),
+      );
+      expect(res.status).toBe(400);
+    }
+
+    raw.exec(`
+      CREATE TABLE friends (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        site_url TEXT NOT NULL,
+        rss_url TEXT,
+        avatar_url TEXT,
+        status TEXT NOT NULL
+      );
+      INSERT INTO friends (name, site_url, rss_url, avatar_url, status) VALUES
+        ('BlobFriend', 'https://blob.example', 'https://blob.example/rss.xml', '/blob/friends/1.webp', 'approved'),
+        ('RelFriend', 'https://rel.example', 'https://rel.example/rss.xml', '/avatar.png', 'approved'),
+        ('ProtoRelFriend', 'https://proto.example', 'https://proto.example/rss.xml', '//evil.com/a.png', 'approved'),
+        ('JsFriend', 'https://js.example', 'https://js.example/rss.xml', 'javascript:alert(1)', 'approved');
+    `);
+    const importRes = await importFromFriendsTable(db, { discover: false });
+    expect(importRes.imported).toBe(4);
+    const imported = raw
+      .query("SELECT name, avatar_url FROM friend_circle_sources WHERE name LIKE '%Friend'")
+      .all() as Array<{ name: string; avatar_url: string }>;
+    const byName = new Map(imported.map((r) => [r.name, r.avatar_url]));
+    expect(byName.get("BlobFriend")).toBe("/blob/friends/1.webp");
+    expect(byName.get("RelFriend")).toBe("/avatar.png");
+    expect(byName.get("ProtoRelFriend")).toBe("");
+    expect(byName.get("JsFriend")).toBe("");
+
+    const sampleItem = {
+      id: 1,
+      sourceId: 1,
+      sourceName: "Alice",
+      sourceSiteUrl: "https://alice.example",
+      sourceAvatarUrl: "/blob/friends/alice.webp",
+      guid: "hello-1",
+      author: "Alice",
+      title: "Hello",
+      link: "https://alice.example/hello",
+      summary: "World",
+      publishedAt: "2026-12-28T00:00:00.000Z",
+      status: "approved" as const,
+      fetchedAt: "2026-12-28T00:00:00.000Z",
+      meta: { icon: "/images/app-icon.png" },
+    };
+    for (const layout of ["article", "product", "compact"] as const) {
+      const html = renderNode(
+        renderCircleItems({
+          items: [sampleItem],
+          layout,
+          columns: 1,
+          pinnedLabel: "Pinned",
+          openDetailLabel: "Open",
+        }),
+      );
+      const expected = layout === "product" ? "/images/app-icon.png" : "/blob/friends/alice.webp";
+      expect(html).toContain(expected);
+    }
+
+    const customHtml = await renderSafeCardTemplate(
+      '<img src="{{icon}}"><img src="{{source.avatar}}">',
+      sampleItem,
+    );
+    expect(customHtml).toContain("/images/app-icon.png");
+    expect(customHtml).toContain("/blob/friends/alice.webp");
+
+    const dialogSrc = await Bun.file(
+      new URL("../admin/SourceEditorDialog.vue", import.meta.url),
+    ).text();
+    const avatarInputMatch = dialogSrc.match(/<RinInput\s+v-model="avatarUrl"[^>]*\/>/);
+    expect(avatarInputMatch).not.toBeNull();
+    expect(avatarInputMatch?.[0]).not.toMatch(/\btype\s*=\s*["']url["']/);
+    expect(avatarInputMatch?.[0]).toContain('inputmode="url"');
 
     raw.close();
   });

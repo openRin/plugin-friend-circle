@@ -41,7 +41,7 @@ export const friendCircleAdmin = {
     feedUrlLabel: "フィード URL",
     feedUrlPlaceholder: "https://alice.example/feed.xml",
     avatarUrlLabel: "アバター URL（任意）",
-    avatarUrlPlaceholder: "https://alice.example/avatar.png",
+    avatarUrlPlaceholder: "https://alice.example/avatar.png または /blob/...",
     enabledLabel: "自動同期を有効にする",
     syncOnSaveLabel: "追加後すぐに同期する",
     cancel: "キャンセル",

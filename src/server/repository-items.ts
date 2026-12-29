@@ -9,7 +9,12 @@ import { sanitizeHttpUrl } from "../lib/url-guard.ts";
 import { mapAdminItemRow } from "./repository-moderation.ts";
 
 export { listAdminItems, updateItemStatuses } from "./repository-moderation.ts";
-export { persistSourceSyncError, persistSourceSyncSuccess } from "./repository-sync.ts";
+export {
+  FEED_TRUNCATED_WARNING,
+  persistSourceSyncError,
+  persistSourceSyncNotModified,
+  persistSourceSyncSuccess,
+} from "./repository-sync.ts";
 
 export async function listPublicChannelItems(
   db: RinD1Database,

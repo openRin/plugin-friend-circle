@@ -9,7 +9,7 @@ import {
   MAX_CRON_SOURCES,
   MAX_ITEMS_PER_SOURCE,
 } from "../lib/types.ts";
-import { sanitizeAvatarUrl, validateExternalFeedUrl } from "../lib/url-guard.ts";
+import { validateExternalFeedUrl, validateSourceAvatarUrl } from "../lib/url-guard.ts";
 import {
   isD1ReadOnlyOrQuotaError,
   isMissingFriendCircleSchemaError,
@@ -17,9 +17,10 @@ import {
 } from "../migrations.ts";
 import {
   createSource,
-  getSourceById,
+  getSourceSyncTarget,
   listEnabledSourceIds,
   persistSourceSyncError,
+  persistSourceSyncNotModified,
   persistSourceSyncSuccess,
 } from "./repository.ts";
 
@@ -30,7 +31,7 @@ const DISCOVERY_TIMEOUT_MS = 3500;
 export async function syncSingleSource(
   db: RinD1Database,
   sourceId: number,
-  options?: { fetchImpl?: FetchLike; nowIso?: string },
+  options?: { fetchImpl?: FetchLike; nowIso?: string; advanceRoundRobin?: boolean },
 ): Promise<{
   ok: boolean;
   itemCount: number;
@@ -38,17 +39,29 @@ export async function syncSingleSource(
   sourceName?: string;
   feedUrl?: string;
   quotaSkipped?: boolean;
+  notModified?: boolean;
+  truncated?: boolean;
 }> {
-  const source = await getSourceById(db, sourceId);
-  if (!source) {
-    return { ok: false, itemCount: 0, error: "Source not found" };
-  }
+  const target = await getSourceSyncTarget(db, sourceId);
+  if (!target) return { ok: false, itemCount: 0, error: "Source not found" };
+  const { source } = target;
+  const base = { sourceName: source.name, feedUrl: source.feedUrl };
   const nowIso = options?.nowIso ?? new Date().toISOString();
   try {
     const parsed = await fetchAndParseFeed(source.feedUrl, {
       fetchImpl: options?.fetchImpl,
       nowIso,
+      etag: target.etag || undefined,
+      lastModified: target.lastModified || undefined,
     });
+    if (parsed.notModified) {
+      await persistSourceSyncNotModified(db, sourceId, nowIso, {
+        etag: parsed.etag,
+        lastModified: parsed.lastModified,
+        advanceRoundRobin: options?.advanceRoundRobin,
+      });
+      return { ok: true, itemCount: source.itemCount, ...base, notModified: true };
+    }
     const itemCount = await persistSourceSyncSuccess(
       db,
       sourceId,
@@ -56,8 +69,13 @@ export async function syncSingleSource(
       nowIso,
       MAX_ITEMS_PER_SOURCE,
       source.moderationMode,
+      {
+        etag: parsed.etag ?? "",
+        lastModified: parsed.lastModified ?? "",
+        truncated: parsed.truncated,
+      },
     );
-    return { ok: true, itemCount, sourceName: source.name, feedUrl: source.feedUrl };
+    return { ok: true, itemCount, ...base, ...(parsed.truncated ? { truncated: true } : {}) };
   } catch (err) {
     if (isMissingFriendCircleSchemaError(err)) throw err;
     const message = err instanceof Error ? err.message : String(err);
@@ -88,13 +106,13 @@ export async function enqueueSourceSync(
   env: Record<string, unknown>,
   execCtx: unknown,
   sourceIds: readonly number[],
-  options?: { createdBy?: number | null; dedupeKey?: string | null },
+  options?: { createdBy?: number | null; dedupeKey?: string | null; advanceRoundRobin?: boolean },
 ): Promise<number> {
   const tasks = sourceIds
     .filter((id) => Number.isInteger(id) && id > 0)
     .map((sourceId) => ({
       type: FRIEND_CIRCLE_FETCH_TASK,
-      data: { sourceId },
+      data: options?.advanceRoundRobin ? { sourceId, advanceRoundRobin: true } : { sourceId },
     }));
   if (tasks.length === 0) return 0;
 
@@ -150,6 +168,7 @@ export async function enqueueAllEnabledSources(
   return enqueueSourceSync(queue, env, execCtx, ids, {
     createdBy: options?.createdBy ?? null,
     dedupeKey: "friend-circle:sync",
+    advanceRoundRobin: ids.length >= limit,
   });
 }
 
@@ -249,7 +268,7 @@ export async function importFromFriendsTable(
       continue;
     }
 
-    const safeAvatar = row.avatar_url ? (sanitizeAvatarUrl(row.avatar_url) ?? "") : "";
+    const safeAvatar = row.avatar_url ? (validateSourceAvatarUrl(row.avatar_url) ?? "") : "";
     try {
       await createSource(
         db,

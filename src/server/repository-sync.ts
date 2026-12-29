@@ -6,6 +6,15 @@ import {
   MAX_ITEMS_PER_SOURCE,
   type ParsedFeedItem,
 } from "../lib/types.ts";
+import {
+  FEED_TRUNCATED_WARNING,
+  loadSyncMetaBatch,
+  persistSourceSyncNotModified,
+  type SourceSyncMeta,
+  sanitizeValidatorHeader,
+} from "./repository-sync-meta.ts";
+
+export { FEED_TRUNCATED_WARNING, persistSourceSyncNotModified, type SourceSyncMeta };
 
 const GUID_LOOKUP_CHUNK_SIZE = 90;
 
@@ -47,6 +56,7 @@ export async function persistSourceSyncSuccess(
   nowIso = new Date().toISOString(),
   maxItemsPerSource = MAX_ITEMS_PER_SOURCE,
   moderationMode: FriendCircleModerationMode = "auto",
+  syncMeta?: SourceSyncMeta,
 ): Promise<number> {
   const initialStatus: FriendCircleItemStatus =
     moderationMode === "review" ? "pending" : "approved";
@@ -54,7 +64,9 @@ export async function persistSourceSyncSuccess(
   for (const item of items) byGuid.set(item.guid, item);
   const uniqueItems = [...byGuid.values()];
 
-  const [existingByGuid, metaBatch] = await Promise.all([
+  const shouldWriteValidators =
+    syncMeta !== undefined && (syncMeta.etag !== undefined || syncMeta.lastModified !== undefined);
+  const [existingByGuid, meta] = await Promise.all([
     uniqueItems.length > 0
       ? loadExistingItems(
           db,
@@ -62,36 +74,23 @@ export async function persistSourceSyncSuccess(
           uniqueItems.map((it) => it.guid),
         )
       : Promise.resolve(new Map<string, ExistingItemRow>()),
-    db.batch([
-      db
-        .prepare(
-          `SELECT
-             SUM(CASE WHEN status != 'blocked' THEN 1 ELSE 0 END) AS non_blocked,
-             SUM(CASE WHEN status = 'blocked' THEN 1 ELSE 0 END) AS blocked,
-             SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) AS approved
-           FROM friend_circle_items WHERE source_id = ?`,
-        )
-        .bind(sourceId),
-      db
-        .prepare(
-          `SELECT last_status, last_error, last_fetched_at, item_count
-           FROM friend_circle_sources WHERE id = ? LIMIT 1`,
-        )
-        .bind(sourceId),
-    ]),
+    loadSyncMetaBatch(db, sourceId, shouldWriteValidators),
   ]);
 
-  const counts = metaBatch[0]?.results?.[0] as
-    | { non_blocked?: number; blocked?: number; approved?: number }
-    | undefined;
-  const sourceSnap = metaBatch[1]?.results?.[0] as
-    | {
-        last_status?: string;
-        last_error?: string;
-        last_fetched_at?: string | null;
-        item_count?: number;
-      }
-    | undefined;
+  const { counts, sourceSnap, hasValidatorCols } = meta;
+  const nextLastError = syncMeta?.truncated ? FEED_TRUNCATED_WARNING : "";
+  const nextEtag =
+    syncMeta?.etag !== undefined
+      ? sanitizeValidatorHeader(syncMeta.etag)
+      : sanitizeValidatorHeader(sourceSnap?.etag);
+  const nextLastModified =
+    syncMeta?.lastModified !== undefined
+      ? sanitizeValidatorHeader(syncMeta.lastModified)
+      : sanitizeValidatorHeader(sourceSnap?.last_modified);
+  const validatorsChanged =
+    hasValidatorCols &&
+    ((sourceSnap?.etag ?? "") !== nextEtag ||
+      (sourceSnap?.last_modified ?? "") !== nextLastModified);
 
   let newCount = 0;
   const changed: Array<{ item: ParsedFeedItem; metaJson: string }> = [];
@@ -122,18 +121,36 @@ export async function persistSourceSyncSuccess(
   if (changed.length === 0 && !needsPruneNonBlocked && !needsPruneBlocked) {
     const sourceChanged =
       sourceSnap?.last_status !== "ok" ||
-      sourceSnap.last_error !== "" ||
+      sourceSnap.last_error !== nextLastError ||
       Number(sourceSnap.item_count ?? 0) !== currentApproved ||
-      sourceSnap.last_fetched_at !== nowIso;
+      sourceSnap.last_fetched_at !== nowIso ||
+      validatorsChanged;
     if (sourceChanged) {
-      await db
-        .prepare(
-          `UPDATE friend_circle_sources
-           SET last_status = 'ok', last_error = '', last_fetched_at = ?, item_count = ?, updated_at = ?
-           WHERE id = ?`,
-        )
-        .bind(nowIso, currentApproved, nowIso, sourceId)
-        .run();
+      const updateStmt = hasValidatorCols
+        ? db
+            .prepare(
+              `UPDATE friend_circle_sources
+               SET last_status = 'ok', last_error = ?, last_fetched_at = ?, item_count = ?,
+                   etag = ?, last_modified = ?, updated_at = ?
+               WHERE id = ?`,
+            )
+            .bind(
+              nextLastError,
+              nowIso,
+              currentApproved,
+              nextEtag,
+              nextLastModified,
+              nowIso,
+              sourceId,
+            )
+        : db
+            .prepare(
+              `UPDATE friend_circle_sources
+               SET last_status = 'ok', last_error = ?, last_fetched_at = ?, item_count = ?, updated_at = ?
+               WHERE id = ?`,
+            )
+            .bind(nextLastError, nowIso, currentApproved, nowIso, sourceId);
+      await updateStmt.run();
     }
     return currentApproved;
   }
@@ -163,7 +180,6 @@ export async function persistSourceSyncSuccess(
       ),
   );
 
-  // Keep blocked tombstones intact while pruning non-blocked items past retention limit.
   if (needsPruneNonBlocked) {
     stmts.push(
       db
@@ -192,15 +208,25 @@ export async function persistSourceSyncSuccess(
   }
 
   stmts.push(
-    db
-      .prepare(
-        `UPDATE friend_circle_sources
-         SET last_status = 'ok', last_error = '', last_fetched_at = ?,
-             item_count = (SELECT COUNT(*) FROM friend_circle_items WHERE source_id = ? AND status = 'approved'),
-             updated_at = ?
-         WHERE id = ?`,
-      )
-      .bind(nowIso, sourceId, nowIso, sourceId),
+    hasValidatorCols
+      ? db
+          .prepare(
+            `UPDATE friend_circle_sources
+             SET last_status = 'ok', last_error = ?, last_fetched_at = ?,
+                 item_count = (SELECT COUNT(*) FROM friend_circle_items WHERE source_id = ? AND status = 'approved'),
+                 etag = ?, last_modified = ?, updated_at = ?
+             WHERE id = ?`,
+          )
+          .bind(nextLastError, nowIso, sourceId, nextEtag, nextLastModified, nowIso, sourceId)
+      : db
+          .prepare(
+            `UPDATE friend_circle_sources
+             SET last_status = 'ok', last_error = ?, last_fetched_at = ?,
+                 item_count = (SELECT COUNT(*) FROM friend_circle_items WHERE source_id = ? AND status = 'approved'),
+                 updated_at = ?
+             WHERE id = ?`,
+          )
+          .bind(nextLastError, nowIso, sourceId, nowIso, sourceId),
   );
 
   await db.batch(stmts);

@@ -141,6 +141,7 @@ export interface ParsedFeedItem {
 export interface ParsedFeedResult {
   format: "rss" | "atom" | "json";
   items: ParsedFeedItem[];
+  truncated?: boolean;
 }
 
 export interface PaginatedResult<T> {

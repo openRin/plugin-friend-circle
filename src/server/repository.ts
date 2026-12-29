@@ -11,10 +11,12 @@ export {
 } from "./repository-channels.ts";
 export {
   countEnabledPublicItems,
+  FEED_TRUNCATED_WARNING,
   listAdminItems,
   listPublicChannelItems,
   listPublicItems,
   persistSourceSyncError,
+  persistSourceSyncNotModified,
   persistSourceSyncSuccess,
   pickRandomItemUrl,
   updateItemStatuses,
@@ -28,6 +30,7 @@ export {
   createSource,
   deleteSource,
   getSourceById,
+  getSourceSyncTarget,
   listEnabledSourceIds,
   listEnabledSourcesForFilter,
   listSources,

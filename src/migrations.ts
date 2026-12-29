@@ -95,6 +95,11 @@ FROM friend_circle_sources`,
   `CREATE INDEX IF NOT EXISTS idx_friend_circle_items_status_published ON friend_circle_items (source_id, status, published_at DESC)`,
 ] as const;
 
+const MIGRATION_0003_SQL_STATEMENTS = [
+  `ALTER TABLE friend_circle_sources ADD COLUMN etag TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE friend_circle_sources ADD COLUMN last_modified TEXT NOT NULL DEFAULT ''`,
+] as const;
+
 export const FRIEND_CIRCLE_OWNED_TABLES = [
   "friend_circle_channels",
   "friend_circle_sources",
@@ -111,6 +116,11 @@ export const FRIEND_CIRCLE_MIGRATIONS: readonly PluginMigration[] = [
     name: "0002_channels_and_moderation",
     ownedTables: FRIEND_CIRCLE_OWNED_TABLES,
     sql: `${MIGRATION_0002_SQL_STATEMENTS.join(";\n")};`,
+  },
+  {
+    name: "0003_source_http_validators",
+    ownedTables: ["friend_circle_sources"] as const,
+    sql: `${MIGRATION_0003_SQL_STATEMENTS.join(";\n")};`,
   },
 ];
 
@@ -157,6 +167,8 @@ async function runEnsure(db: RinD1Database): Promise<void> {
   last_status TEXT NOT NULL DEFAULT 'pending',
   last_error TEXT NOT NULL DEFAULT '',
   last_fetched_at TEXT,
+  etag TEXT NOT NULL DEFAULT '',
+  last_modified TEXT NOT NULL DEFAULT '',
   item_count INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -165,27 +177,26 @@ async function runEnsure(db: RinD1Database): Promise<void> {
       `INSERT INTO friend_circle_sources_v2 (
   id, channel_id, name, site_url, feed_url, avatar_url, enabled,
   moderation_mode, pinned, last_status, last_error, last_fetched_at,
-  item_count, created_at, updated_at
+  etag, last_modified, item_count, created_at, updated_at
 ) SELECT
   id, 1, name, site_url, feed_url, avatar_url, enabled,
   'auto', 0, last_status, last_error, last_fetched_at,
-  item_count, created_at, updated_at
+  '', '', item_count, created_at, updated_at
 FROM friend_circle_sources`,
       `DROP TABLE friend_circle_sources`,
       `ALTER TABLE friend_circle_sources_v2 RENAME TO friend_circle_sources`,
     ]);
   } else {
-    if (!sourceCols.has("moderation_mode")) {
-      await db
-        .prepare(
-          `ALTER TABLE friend_circle_sources ADD COLUMN moderation_mode TEXT NOT NULL DEFAULT 'auto'`,
-        )
-        .run();
-    }
-    if (!sourceCols.has("pinned")) {
-      await db
-        .prepare(`ALTER TABLE friend_circle_sources ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`)
-        .run();
+    const missingCols: ReadonlyArray<readonly [string, string]> = [
+      ["moderation_mode", "TEXT NOT NULL DEFAULT 'auto'"],
+      ["pinned", "INTEGER NOT NULL DEFAULT 0"],
+      ["etag", "TEXT NOT NULL DEFAULT ''"],
+      ["last_modified", "TEXT NOT NULL DEFAULT ''"],
+    ];
+    for (const [col, def] of missingCols) {
+      if (!sourceCols.has(col)) {
+        await db.prepare(`ALTER TABLE friend_circle_sources ADD COLUMN ${col} ${def}`).run();
+      }
     }
   }
   await db

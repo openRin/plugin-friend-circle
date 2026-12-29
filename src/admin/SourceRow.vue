@@ -72,7 +72,7 @@ const formattedDate = computed(() => {
     <td class="fc-cell-status">
       <RinBadge
         :tone="statusTone"
-        :title="props.source.lastStatus === 'error' ? props.source.lastError : undefined"
+        :title="props.source.lastError || undefined"
       >
         {{ statusLabel }}
       </RinBadge>

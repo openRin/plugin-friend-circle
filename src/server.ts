@@ -83,7 +83,9 @@ export const friendCircleServerPlugin = defineServerPlugin({
                 return;
               }
               const result = await withFriendCircleSchema(qCtx.db, () =>
-                syncSingleSource(qCtx.db, sourceId),
+                syncSingleSource(qCtx.db, sourceId, {
+                  advanceRoundRobin: data.advanceRoundRobin === true,
+                }),
               );
               if (result.quotaSkipped) {
                 console.warn(
@@ -164,6 +166,7 @@ export const friendCircleServerPlugin = defineServerPlugin({
             if (ids.length === 0) return;
             await enqueueSourceSync(queueService, cronCtx.env, cronCtx.execCtx, ids, {
               dedupeKey: "friend-circle:sync",
+              advanceRoundRobin: ids.length >= MAX_CRON_SOURCES,
             });
             await recordLastScheduledSyncAt(cronCtx.db, schedule, new Date(nowMs).toISOString());
           } catch (err) {

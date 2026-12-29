@@ -1,3 +1,11 @@
+import {
+  extractAllBlocks,
+  extractTagContent,
+  stripHtmlComments,
+  stripRawBlock,
+  stripTagsSimple,
+  unwrapCdata,
+} from "./feed-xml-scan.ts";
 import { DEFAULT_PLATFORM_LABELS, normalizePlatformOs } from "./platform-icons.ts";
 import {
   MAX_ITEMS_PER_FETCH,
@@ -42,24 +50,20 @@ export function decodeHtmlEntities(input: string): string {
   });
 }
 
-function unwrapCdata(input: string): string {
-  const trimmed = input.trim();
-  if (trimmed.startsWith("<![CDATA[") && trimmed.endsWith("]]>")) return trimmed.slice(9, -3);
-  return trimmed.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
-}
-
 function stripTagsToText(input: string, maxLength = MAX_SUMMARY_LENGTH): string {
-  const unwrapped = unwrapCdata(input).replace(/^\s*<!\[CDATA\[/, "");
-  const wasTruncated = unwrapped.length > MAX_STRIP_INPUT_CHARS;
-  const bounded = wasTruncated ? unwrapped.slice(0, MAX_STRIP_INPUT_CHARS) : unwrapped;
-  const decodedFirst = decodeHtmlEntities(bounded);
-  const withoutBlocks = decodedFirst
-    .replace(/<script[\s\S]*?(?:<\/script>|$)/gi, " ")
-    .replace(/<style[\s\S]*?(?:<\/style>|$)/gi, " ")
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, " ");
-  const withoutTags = withoutBlocks.replace(/<\/?[a-zA-Z!?][^>]*>/g, " ");
-  const trimmedTags = wasTruncated ? withoutTags.replace(/<[a-zA-Z/!?][^>]*$/, " ") : withoutTags;
-  const collapsed = decodeHtmlEntities(trimmedTags).replace(/\s+/g, " ").trim();
+  const wasTruncated = input.length > MAX_STRIP_INPUT_CHARS;
+  const rawSlice = wasTruncated ? input.slice(0, MAX_STRIP_INPUT_CHARS) : input;
+  const unwrapped = unwrapCdata(rawSlice);
+  const trimmedOpenCdata = unwrapped.trimStart();
+  const withoutOpenCdata = trimmedOpenCdata.startsWith("<![CDATA[")
+    ? trimmedOpenCdata.slice(9)
+    : unwrapped;
+  const decodedOnce = decodeHtmlEntities(withoutOpenCdata);
+  const withoutBlocks = stripHtmlComments(
+    stripRawBlock(stripRawBlock(decodedOnce, "script"), "style"),
+  );
+  const withoutTags = stripTagsSimple(withoutBlocks, wasTruncated);
+  const collapsed = withoutTags.replace(/\s+/g, " ").trim();
   if (collapsed.length <= maxLength) return collapsed;
   return `${collapsed.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`;
 }
@@ -69,22 +73,6 @@ function normalizeIsoDate(raw: string | undefined | null, fallbackIso: string): 
   if (!cleaned) return fallbackIso;
   const ms = Date.parse(cleaned);
   return Number.isNaN(ms) ? fallbackIso : new Date(ms).toISOString();
-}
-
-function extractTagContent(block: string, tagNames: readonly string[]): string {
-  for (const tag of tagNames) {
-    const escaped = tag.replace(":", "\\:");
-    const m = block.match(new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, "i"));
-    if (m?.[1] !== undefined) return m[1].trim();
-  }
-  return "";
-}
-
-function extractAllBlocks(xml: string, tagName: string): string[] {
-  const re = new RegExp(`<${tagName}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tagName}>`, "gi");
-  const blocks: string[] = [];
-  for (let m = re.exec(xml); m !== null; m = re.exec(xml)) blocks.push(m[1] ?? "");
-  return blocks;
 }
 
 function extractXmlAttribute(tag: string, name: string): string {

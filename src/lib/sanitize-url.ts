@@ -8,6 +8,7 @@ function hasControlChar(value: string): boolean {
 
 export function isSafeRelativeUrl(trimmed: string): boolean {
   return (
+    trimmed.length > 1 &&
     trimmed.startsWith("/") &&
     !trimmed.startsWith("//") &&
     !trimmed.includes("\\") &&

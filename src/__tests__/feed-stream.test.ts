@@ -189,6 +189,8 @@ describe("fetchAndParseFeed streaming oversized feeds", () => {
     });
     const elapsedMs = performance.now() - t0;
 
+    expect(parsed.notModified).toBeUndefined();
+    if (parsed.notModified) throw new Error("unexpected 304");
     expect(parsed.format).toBe("rss");
     expect(parsed.items).toHaveLength(MAX_ITEMS_PER_FETCH);
     expect(parsed.items[0]!.guid).toMatch(/^huge-\d+$/);
@@ -245,6 +247,7 @@ describe("fetchAndParseFeed streaming oversized feeds", () => {
         }),
     });
 
+    if (parsed.notModified) throw new Error("unexpected 304");
     expect(parsed.format).toBe("atom");
     expect(parsed.items).toHaveLength(MAX_ITEMS_PER_FETCH);
     expect(parsed.items[0]!.link).toMatch(/^https:\/\/atom\.example\/posts\/\d+$/);
@@ -277,9 +280,11 @@ describe("fetchAndParseFeed streaming oversized feeds", () => {
         ),
     });
 
+    if (parsed.notModified) throw new Error("unexpected 304");
     expect(parsed.format).toBe("rss");
     expect(parsed.items.length).toBeGreaterThanOrEqual(3);
     expect(parsed.items.length).toBeLessThan(8);
+    expect(parsed.truncated).toBe(true);
     expect(cancelled).toBe(true);
     for (const item of parsed.items) {
       expect(item.summary.length).toBeLessThanOrEqual(240);
@@ -379,6 +384,7 @@ describe("fetchAndParseFeed streaming oversized feeds", () => {
       fetchImpl: async () =>
         new Response(xml, { status: 200, headers: { "content-type": "application/rss+xml" } }),
     });
+    if (parsed.notModified) throw new Error("unexpected 304");
     expect(parsed.items).toHaveLength(20);
     expect(parsed.items[0]!.guid).toBe("old-29");
     expect(parsed.items[1]!.guid).toBe("old-28");
@@ -405,6 +411,7 @@ describe("fetchAndParseFeed streaming oversized feeds", () => {
       maxStreamBytes: 256 * 1024,
       fetchImpl: async () => fakeRssResponse,
     });
+    if (rssParsed.notModified) throw new Error("unexpected 304");
     expect(rssParsed.format).toBe("rss");
     expect(rssParsed.items).toHaveLength(20);
 

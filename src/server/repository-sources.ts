@@ -20,9 +20,17 @@ interface SourceRow {
   last_status: string;
   last_error: string;
   last_fetched_at: string | null;
+  etag?: string | null;
+  last_modified?: string | null;
   item_count: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface SourceSyncTarget {
+  source: FriendCircleSourceDTO;
+  etag: string;
+  lastModified: string;
 }
 
 function normalizeStatus(raw: string): FriendCircleSourceStatus {
@@ -144,6 +152,22 @@ export async function getSourceById(
     .bind(id)
     .first<SourceRow>();
   return row ? mapSourceRow(row) : null;
+}
+
+export async function getSourceSyncTarget(
+  db: RinD1Database,
+  id: number,
+): Promise<SourceSyncTarget | null> {
+  const row = await db
+    .prepare("SELECT * FROM friend_circle_sources WHERE id = ? LIMIT 1")
+    .bind(id)
+    .first<SourceRow>();
+  if (!row) return null;
+  return {
+    source: mapSourceRow(row),
+    etag: row.etag ?? "",
+    lastModified: row.last_modified ?? "",
+  };
 }
 
 export async function createSource(
